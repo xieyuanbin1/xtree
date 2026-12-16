@@ -6,6 +6,12 @@ import { calcAgeText } from '../utils/dates'
 import DefaultAvatar from '../assets/defaultAvatar'
 import ConfirmDialog from './ConfirmDialog'
 import PartialDateInput, { isCompleteValid } from './PartialDateInput'
+import RelationshipDialog from './RelationshipDialog'
+
+type RelDialogState =
+  | { mode: 'add'; fixedPersonId: string }
+  | { mode: 'edit'; relationship: Relationship }
+  | null
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
 const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -89,6 +95,7 @@ export default function DetailDrawer() {
   const [uploading, setUploading] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [relDialog, setRelDialog] = useState<RelDialogState>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // Reset transient UI state whenever the selected person changes or the drawer closes.
@@ -97,6 +104,7 @@ export default function DetailDrawer() {
     setForm(null)
     setError(null)
     setConfirmDelete(false)
+    setRelDialog(null)
     setUploading(false)
     setSaving(false)
     setDeleting(false)
@@ -481,7 +489,18 @@ export default function DetailDrawer() {
             </dl>
 
             <section className="detail-section">
-              <h3 className="detail-section-title">关系</h3>
+              <div className="detail-section-head">
+                <h3 className="detail-section-title">关系</h3>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() =>
+                    setRelDialog({ mode: 'add', fixedPersonId: selectedPerson.id })
+                  }
+                >
+                  添加关系
+                </button>
+              </div>
               {spouseRels.length === 0 && parentRels.length === 0 && childRels.length === 0 && (
                 <div className="detail-empty">暂无关系</div>
               )}
@@ -491,21 +510,32 @@ export default function DetailDrawer() {
                   <ul className="relation-list">
                     {spouseRels.map(({ rel, otherId, other }) => (
                       <li key={rel.id} className="relation-item">
-                        <div className="relation-main">
+                        <div className="relation-item-body">
+                          <div className="relation-main">
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => focusPerson(otherId)}
+                            >
+                              {other?.name ?? '未知人物'}
+                            </button>
+                            <span className={`relation-tag ${rel.isDivorced ? 'divorced' : ''}`}>
+                              {rel.isDivorced ? '离异' : '正常'}
+                            </span>
+                          </div>
+                          <div className="relation-dates">
+                            <span>结婚：{displayValue(rel.marriageDate)}</span>
+                            <span>离婚：{displayValue(rel.divorceDate)}</span>
+                          </div>
+                        </div>
+                        <div className="relation-actions">
                           <button
                             type="button"
-                            className="link-btn"
-                            onClick={() => focusPerson(otherId)}
+                            className="link-btn relation-action"
+                            onClick={() => setRelDialog({ mode: 'edit', relationship: rel })}
                           >
-                            {other?.name ?? '未知人物'}
+                            编辑
                           </button>
-                          <span className={`relation-tag ${rel.isDivorced ? 'divorced' : ''}`}>
-                            {rel.isDivorced ? '离异' : '正常'}
-                          </span>
-                        </div>
-                        <div className="relation-dates">
-                          <span>结婚：{displayValue(rel.marriageDate)}</span>
-                          <span>离婚：{displayValue(rel.divorceDate)}</span>
                         </div>
                       </li>
                     ))}
@@ -518,14 +548,25 @@ export default function DetailDrawer() {
                   <ul className="relation-list">
                     {parentRels.map(({ rel, otherId, other, label }) => (
                       <li key={rel.id} className="relation-item">
-                        <div className="relation-main">
-                          <span className="relation-role">{label}</span>
+                        <div className="relation-item-body">
+                          <div className="relation-main">
+                            <span className="relation-role">{label}</span>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => focusPerson(otherId)}
+                            >
+                              {other?.name ?? '未知人物'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="relation-actions">
                           <button
                             type="button"
-                            className="link-btn"
-                            onClick={() => focusPerson(otherId)}
+                            className="link-btn relation-action"
+                            onClick={() => setRelDialog({ mode: 'edit', relationship: rel })}
                           >
-                            {other?.name ?? '未知人物'}
+                            编辑
                           </button>
                         </div>
                       </li>
@@ -539,14 +580,25 @@ export default function DetailDrawer() {
                   <ul className="relation-list">
                     {childRels.map(({ rel, otherId, other, label }) => (
                       <li key={rel.id} className="relation-item">
-                        <div className="relation-main">
-                          <span className="relation-role">{label}</span>
+                        <div className="relation-item-body">
+                          <div className="relation-main">
+                            <span className="relation-role">{label}</span>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => focusPerson(otherId)}
+                            >
+                              {other?.name ?? '未知人物'}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="relation-actions">
                           <button
                             type="button"
-                            className="link-btn"
-                            onClick={() => focusPerson(otherId)}
+                            className="link-btn relation-action"
+                            onClick={() => setRelDialog({ mode: 'edit', relationship: rel })}
                           >
-                            {other?.name ?? '未知人物'}
+                            编辑
                           </button>
                         </div>
                       </li>
@@ -586,6 +638,22 @@ export default function DetailDrawer() {
           onConfirm={() => {
             if (!deleting) void handleDeletePerson()
           }}
+        />
+      )}
+
+      {relDialog?.mode === 'add' && (
+        <RelationshipDialog
+          mode="create"
+          fixedPersonId={relDialog.fixedPersonId}
+          allowPickTarget
+          onClose={() => setRelDialog(null)}
+        />
+      )}
+      {relDialog?.mode === 'edit' && (
+        <RelationshipDialog
+          mode="edit"
+          relationship={relDialog.relationship}
+          onClose={() => setRelDialog(null)}
         />
       )}
     </aside>

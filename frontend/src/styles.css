@@ -903,3 +903,97 @@ button {
   gap: 8px;
   padding-top: 4px;
 }
+
+/* Relationship dialog & relation list refinements */
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.relationship-dialog {
+  width: min(480px, 100%);
+}
+
+.detail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.detail-section-head .detail-section-title {
+  margin: 0;
+}
+
+.relation-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.relation-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.relation-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+}
+
+.relation-action {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.radio-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #374151;
+  cursor: pointer;
+}
+
+.radio-option input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #2f6fed;
+}
+
+.rel-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  font-size: 14px;
+}
+
+.rel-person {
+  font-weight: 600;
+  color: #1f2430;
+}
+
+.rel-pair-arrow {
+  color: #9aa0a6;
+}
+
+.rel-direction-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #6b7280;
+}

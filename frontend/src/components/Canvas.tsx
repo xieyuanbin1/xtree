@@ -8,6 +8,7 @@ import {
   type Edge,
   type EdgeMouseHandler,
   type NodeMouseHandler,
+  type OnConnect,
   type OnNodesChange,
   type OnNodeDrag,
 } from '@xyflow/react'
@@ -97,9 +98,10 @@ function reconcileNodes(
 
 interface Props {
   onPaneDoubleClick?: (x: number, y: number) => void
+  onConnectPair?: (personAId: string, personBId: string) => void
 }
 
-export default function Canvas({ onPaneDoubleClick }: Props) {
+export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   const { screenToFlowPosition } = useReactFlow()
   const hasPersons = useGraphStore((s) => Object.keys(s.persons).length > 0)
   const relationships = useGraphStore((s) => s.relationships)
@@ -208,6 +210,15 @@ export default function Canvas({ onPaneDoubleClick }: Props) {
     [selectEdge],
   )
 
+  const handleConnect: OnConnect = useCallback(
+    (connection) => {
+      if (!connection.source || !connection.target) return
+      if (connection.source === connection.target) return
+      onConnectPair?.(connection.source, connection.target)
+    },
+    [onConnectPair],
+  )
+
   const handleDoubleClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (!onPaneDoubleClick) return
@@ -239,6 +250,7 @@ export default function Canvas({ onPaneDoubleClick }: Props) {
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
         onEdgeClick={onEdgeClick}
+        onConnect={handleConnect}
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#cfd6e0" />
       </ReactFlow>

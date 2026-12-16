@@ -3,6 +3,7 @@ import Canvas from './components/Canvas'
 import DetailDrawer from './components/DetailDrawer'
 import Legend from './components/Legend'
 import PersonCreateDialog from './components/PersonCreateDialog'
+import RelationshipDialog from './components/RelationshipDialog'
 import Toolbar from './components/Toolbar'
 import { useGraphStore } from './store/useGraphStore'
 
@@ -13,6 +14,7 @@ export default function App() {
   const selectPerson = useGraphStore((s) => s.selectPerson)
 
   const [creatingAt, setCreatingAt] = useState<{ x: number; y: number } | null>(null)
+  const [connectBetween, setConnectBetween] = useState<{ a: string; b: string } | null>(null)
 
   useEffect(() => {
     void loadGraph()
@@ -39,12 +41,23 @@ export default function App() {
           </div>
         ) : (
           <>
-            <Canvas onPaneDoubleClick={(x, y) => setCreatingAt({ x, y })} />
+            <Canvas
+              onPaneDoubleClick={(x, y) => setCreatingAt({ x, y })}
+              onConnectPair={(a, b) => setConnectBetween({ a, b })}
+            />
             <Legend />
           </>
         )}
       </div>
       <DetailDrawer />
+      {connectBetween && (
+        <RelationshipDialog
+          mode="create"
+          personAId={connectBetween.a}
+          personBId={connectBetween.b}
+          onClose={() => setConnectBetween(null)}
+        />
+      )}
       {creatingAt && (
         <PersonCreateDialog
           x={creatingAt.x}
