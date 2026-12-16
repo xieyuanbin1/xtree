@@ -82,6 +82,9 @@ func TestDeleteCanvasLastGuardAndCascade(t *testing.T) {
 
 	err = s.DeleteCanvas(ctx, aID)
 	assertAppErr(t, err, 400, "至少保留一个画布")
+	// Unknown ids still report not found even when only the last canvas exists.
+	err = s.DeleteCanvas(ctx, "missing")
+	assertAppErr(t, err, 404, "画布不存在")
 
 	b, err := s.CreateCanvas(ctx, "画布B")
 	if err != nil {

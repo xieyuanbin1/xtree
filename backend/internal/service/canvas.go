@@ -83,6 +83,9 @@ func (s *Service) DeleteCanvas(ctx context.Context, id string) error {
 	s.canvasMu.Lock()
 	defer s.canvasMu.Unlock()
 
+	if err := s.requireCanvas(ctx, id); err != nil {
+		return err
+	}
 	canvases, err := s.store.ListCanvases(ctx)
 	if err != nil {
 		return err

@@ -292,6 +292,10 @@ func TestDeleteCanvasGuardAndCascade(t *testing.T) {
 	if status != 400 || env.Code != 40001 || env.Message != "至少保留一个画布" {
 		t.Fatalf("delete last canvas: got %d %+v", status, env)
 	}
+	status, env = ts.doEnvelope("DELETE", "/api/v1/canvases/no-such-canvas", nil)
+	if status != 404 || env.Code != 40404 || env.Message != "画布不存在" {
+		t.Fatalf("delete missing canvas while last: got %d %+v", status, env)
+	}
 
 	a1 := ts.createPerson(defaultID, "A1")
 	a2 := ts.createPerson(defaultID, "A2")
