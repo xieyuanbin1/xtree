@@ -172,13 +172,12 @@ export default function Canvas() {
 
   const onNodeDragStop: OnNodeDrag = useCallback(
     (_event, node) => {
-      const origin = dragOriginsRef.current[node.id] ?? {
-        x: node.position.x,
-        y: node.position.y,
-      }
+      const origin = dragOriginsRef.current[node.id]
       delete dragOriginsRef.current[node.id]
-      if (origin.x === node.position.x && origin.y === node.position.y) return
-      // Ensure the store has the final position before persisting it.
+      // No drag origin means this was not a drag (e.g. a plain click); don't save.
+      if (!origin) return
+      // The origin may never have been persisted (e.g. an earlier save failed),
+      // so always persist the final position even if it equals the origin.
       movePersonLocal(node.id, node.position.x, node.position.y)
       void savePersonPosition(node.id, origin)
     },

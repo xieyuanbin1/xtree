@@ -33,6 +33,7 @@ interface GraphState {
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 const positionSaveSeq = new Map<string, number>()
+const persistedPositions = new Map<string, { x: number; y: number }>()
 
 function nextSaveSeq(id: string): number {
   const seq = (positionSaveSeq.get(id) ?? 0) + 1
@@ -64,6 +65,11 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     set({ loading: true, loadError: null })
     try {
       const graph = await api.getGraph()
+      positionSaveSeq.clear()
+      persistedPositions.clear()
+      for (const person of graph.persons) {
+        persistedPositions.set(person.id, { x: person.x, y: person.y })
+      }
       set({
         persons: toRecord(graph.persons),
         relationships: toRecord(graph.relationships),
@@ -137,6 +143,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     try {
       const updated = await api.updatePosition(id, attempted.x, attempted.y)
       if (!isLatest()) return
+      persistedPositions.set(id, attempted)
       set((s) => {
         const current = s.persons[id]
         if (!current) return s
@@ -152,7 +159,8 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
         const current = s.persons[id]
         if (!current) return s
         if (current.x !== attempted.x || current.y !== attempted.y) return s
-        return { persons: { ...s.persons, [id]: { ...current, x: prev.x, y: prev.y } } }
+        const baseline = persistedPositions.get(id) ?? prev
+        return { persons: { ...s.persons, [id]: { ...current, x: baseline.x, y: baseline.y } } }
       })
       get().showToast(errorMessage(err, '保存位置失败'))
     }
@@ -160,6 +168,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   createPerson: async (input) => {
     const person = await api.createPerson(input)
+    persistedPositions.set(person.id, { x: person.x, y: person.y })
     set((s) => ({ persons: { ...s.persons, [person.id]: person } }))
     return person
   },
@@ -172,6 +181,8 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   deletePerson: async (id) => {
     await api.deletePerson(id)
+    positionSaveSeq.delete(id)
+    persistedPositions.delete(id)
     set((s) => {
       const persons = { ...s.persons }
       delete persons[id]
@@ -224,3 +235,12 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     })
   },
 }))
+
+export function __resetGraphStoreForTests(): void {
+  if (toastTimer !== null) {
+    clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  positionSaveSeq.clear()
+  persistedPositions.clear()
+}
