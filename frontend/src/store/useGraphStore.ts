@@ -1,10 +1,13 @@
 import { create } from 'zustand'
 import { api } from '../api/client'
 import type {
-  Person, PersonInput, Relationship, RelationshipInput, RelationshipUpdateInput,
+  Canvas, Person, PersonInput, Relationship, RelationshipInput, RelationshipUpdateInput,
 } from '../types'
+import { readSavedCanvasId, saveCanvasId } from '../utils/canvasStorage'
 
 interface GraphState {
+  canvases: Canvas[]
+  currentCanvasId: string | null
   persons: Record<string, Person>
   relationships: Record<string, Relationship>
   selectedPersonId: string | null
@@ -14,7 +17,12 @@ interface GraphState {
   loadError: string | null
   toast: string | null
 
-  loadGraph: () => Promise<void>
+  init: () => Promise<void>
+  switchCanvas: (id: string) => Promise<void>
+  loadGraph: (canvasId?: string) => Promise<void>
+  createCanvas: (name: string) => Promise<Canvas>
+  renameCanvas: (id: string, name: string) => Promise<Canvas>
+  deleteCanvas: (id: string) => Promise<void>
   showToast: (msg: string) => void
   selectPerson: (id: string | null) => void
   closeDrawer: () => void
@@ -34,6 +42,8 @@ interface GraphState {
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 const positionSaveSeq = new Map<string, number>()
 const persistedPositions = new Map<string, { x: number; y: number }>()
+let graphLoadSeq = 0
+let loadedCanvasId: string | null = null
 
 function nextSaveSeq(id: string): number {
   const seq = (positionSaveSeq.get(id) ?? 0) + 1
@@ -51,7 +61,29 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback
 }
 
+function resetPositionState(): void {
+  positionSaveSeq.clear()
+  persistedPositions.clear()
+}
+
+function emptyGraphState() {
+  return {
+    persons: {} as Record<string, Person>,
+    relationships: {} as Record<string, Relationship>,
+    selectedPersonId: null,
+    selectedEdgeId: null,
+    drawerOpen: false,
+  }
+}
+
+function requireCanvasId(canvasId: string | null): string {
+  if (!canvasId) throw new Error('未选择画布')
+  return canvasId
+}
+
 export const useGraphStore = create<GraphState>()((set, get) => ({
+  canvases: [],
+  currentCanvasId: null,
   persons: {},
   relationships: {},
   selectedPersonId: null,
@@ -61,24 +93,122 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   loadError: null,
   toast: null,
 
-  loadGraph: async () => {
+  init: async () => {
     set({ loading: true, loadError: null })
     try {
-      const graph = await api.getGraph()
-      positionSaveSeq.clear()
-      persistedPositions.clear()
+      const canvases = await api.getCanvases()
+      const saved = readSavedCanvasId()
+      const chosen = saved && canvases.some((c) => c.id === saved)
+        ? saved
+        : (canvases[0]?.id ?? null)
+      if (!chosen) {
+        graphLoadSeq += 1
+        loadedCanvasId = null
+        resetPositionState()
+        set({
+          canvases: [],
+          currentCanvasId: null,
+          ...emptyGraphState(),
+          loading: false,
+          loadError: '未找到可用画布',
+        })
+        return
+      }
+      set({ canvases, currentCanvasId: chosen })
+      saveCanvasId(chosen)
+      await get().loadGraph(chosen)
+    } catch (err) {
+      set({ loadError: errorMessage(err, '加载画布列表失败'), loading: false })
+    }
+  },
+
+  switchCanvas: async (id) => {
+    if (id === get().currentCanvasId) return
+    graphLoadSeq += 1
+    resetPositionState()
+    set({
+      currentCanvasId: id,
+      ...emptyGraphState(),
+      loading: true,
+      loadError: null,
+    })
+    saveCanvasId(id)
+    await get().loadGraph(id)
+  },
+
+  loadGraph: async (canvasId) => {
+    const target = canvasId ?? get().currentCanvasId
+    if (!target) return
+    const seq = ++graphLoadSeq
+    if (loadedCanvasId !== target) {
+      resetPositionState()
+      set({
+        ...emptyGraphState(),
+        loading: true,
+        loadError: null,
+      })
+    } else {
+      set({ loading: true, loadError: null })
+    }
+    try {
+      const graph = await api.getGraph(target)
+      if (seq !== graphLoadSeq || get().currentCanvasId !== target) return
+      resetPositionState()
       for (const person of graph.persons) {
         persistedPositions.set(person.id, { x: person.x, y: person.y })
       }
+      loadedCanvasId = target
       set({
         persons: toRecord(graph.persons),
         relationships: toRecord(graph.relationships),
+        loading: false,
+        loadError: null,
       })
     } catch (err) {
-      set({ loadError: errorMessage(err, '加载图数据失败') })
-    } finally {
-      set({ loading: false })
+      if (seq !== graphLoadSeq || get().currentCanvasId !== target) return
+      set({ loadError: errorMessage(err, '加载图数据失败'), loading: false })
     }
+  },
+
+  createCanvas: async (name) => {
+    const canvas = await api.createCanvas({ name })
+    const canvases = await api.getCanvases()
+    set({ canvases })
+    await get().switchCanvas(canvas.id)
+    return canvas
+  },
+
+  renameCanvas: async (id, name) => {
+    const updated = await api.renameCanvas(id, { name })
+    set((s) => ({
+      canvases: s.canvases.map((c) => (c.id === id ? updated : c)),
+    }))
+    return updated
+  },
+
+  deleteCanvas: async (id) => {
+    await api.deleteCanvas(id)
+    const state = get()
+    const remaining = state.canvases.filter((c) => c.id !== id)
+    if (state.currentCanvasId !== id) {
+      set({ canvases: remaining })
+      return
+    }
+    if (remaining.length === 0) {
+      graphLoadSeq += 1
+      loadedCanvasId = null
+      resetPositionState()
+      set({
+        canvases: [],
+        currentCanvasId: null,
+        ...emptyGraphState(),
+        loading: false,
+        loadError: null,
+      })
+      return
+    }
+    set({ canvases: remaining })
+    await get().switchCanvas(remaining[0].id)
   },
 
   showToast: (msg) => {
@@ -134,17 +264,20 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   },
 
   savePersonPosition: async (id, prev) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
     const person = get().persons[id]
     if (!person) return
     const attempted = { x: person.x, y: person.y }
     const seq = nextSaveSeq(id)
-    const isLatest = () => positionSaveSeq.get(id) === seq
+    const isLatest = () =>
+      positionSaveSeq.get(id) === seq && get().currentCanvasId === canvasId
 
     try {
-      const updated = await api.updatePosition(id, attempted.x, attempted.y)
+      const updated = await api.updatePosition(canvasId, id, attempted.x, attempted.y)
       if (!isLatest()) return
       persistedPositions.set(id, attempted)
       set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
         const current = s.persons[id]
         if (!current) return s
         if (current.x !== attempted.x || current.y !== attempted.y) {
@@ -156,34 +289,52 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     } catch (err) {
       if (!isLatest()) return
       set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
         const current = s.persons[id]
         if (!current) return s
         if (current.x !== attempted.x || current.y !== attempted.y) return s
         const baseline = persistedPositions.get(id) ?? prev
         return { persons: { ...s.persons, [id]: { ...current, x: baseline.x, y: baseline.y } } }
       })
-      get().showToast(errorMessage(err, '保存位置失败'))
+      if (get().currentCanvasId === canvasId) {
+        get().showToast(errorMessage(err, '保存位置失败'))
+      }
     }
   },
 
   createPerson: async (input) => {
-    const person = await api.createPerson(input)
-    persistedPositions.set(person.id, { x: person.x, y: person.y })
-    set((s) => ({ persons: { ...s.persons, [person.id]: person } }))
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const person = await api.createPerson(canvasId, input)
+    if (get().currentCanvasId === canvasId) {
+      persistedPositions.set(person.id, { x: person.x, y: person.y })
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { persons: { ...s.persons, [person.id]: person } }
+      })
+    }
     return person
   },
 
   updatePerson: async (id, input) => {
-    const person = await api.updatePerson(id, input)
-    set((s) => ({ persons: { ...s.persons, [id]: person } }))
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const person = await api.updatePerson(canvasId, id, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { persons: { ...s.persons, [id]: person } }
+      })
+    }
     return person
   },
 
   deletePerson: async (id) => {
-    await api.deletePerson(id)
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    await api.deletePerson(canvasId, id)
+    if (get().currentCanvasId !== canvasId) return
     positionSaveSeq.delete(id)
     persistedPositions.delete(id)
     set((s) => {
+      if (s.currentCanvasId !== canvasId) return s
       const persons = { ...s.persons }
       delete persons[id]
       const relationships: Record<string, Relationship> = {}
@@ -218,23 +369,38 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   },
 
   createRelationship: async (input) => {
-    const relationship = await api.createRelationship(input)
-    set((s) => ({ relationships: { ...s.relationships, [relationship.id]: relationship } }))
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const relationship = await api.createRelationship(canvasId, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { relationships: { ...s.relationships, [relationship.id]: relationship } }
+      })
+    }
     return relationship
   },
 
   updateRelationship: async (id, input) => {
-    const relationship = await api.updateRelationship(id, input)
-    set((s) => ({ relationships: { ...s.relationships, [id]: relationship } }))
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const relationship = await api.updateRelationship(canvasId, id, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { relationships: { ...s.relationships, [id]: relationship } }
+      })
+    }
     return relationship
   },
 
   deleteRelationship: async (id) => {
-    await api.deleteRelationship(id)
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    await api.deleteRelationship(canvasId, id)
+    if (get().currentCanvasId !== canvasId) return
     set((s) => {
+      if (s.currentCanvasId !== canvasId) return s
+      const removedIsParentChild = s.relationships[id]?.type === 'parent_child'
       const relationships = { ...s.relationships }
       delete relationships[id]
-      const removedIsParentChild = s.relationships[id]?.type === 'parent_child'
       const cleared =
         s.selectedEdgeId === id ||
         s.selectedEdgeId === `spouse:${id}` ||
@@ -254,4 +420,6 @@ export function __resetGraphStoreForTests(): void {
   }
   positionSaveSeq.clear()
   persistedPositions.clear()
+  graphLoadSeq = 0
+  loadedCanvasId = null
 }

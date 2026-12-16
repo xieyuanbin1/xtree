@@ -3,7 +3,7 @@ import type { Relationship } from '../types'
 import { CARD_H, CARD_W, buildFamilyGroups, familyGeometry, spouseLine, type Rect } from './family'
 
 const rel = (partial: Partial<Relationship>): Relationship => ({
-  id: Math.random().toString(), type: 'parent_child', fromPersonId: '', toPersonId: '',
+  id: Math.random().toString(), canvasId: 'c1', type: 'parent_child', fromPersonId: '', toPersonId: '',
   isDivorced: false, marriageDate: null, divorceDate: null,
   parentType: 'biological', parentRole: 'father',
   createdAt: '', updatedAt: '', ...partial,

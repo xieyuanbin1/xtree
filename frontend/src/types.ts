@@ -3,8 +3,20 @@ export type ParentType = 'biological' | 'adoptive'
 export type ParentRole = 'father' | 'mother'
 export type RelationType = 'spouse' | 'parent_child'
 
+export interface Canvas {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CanvasInput {
+  name: string
+}
+
 export interface Person {
   id: string
+  canvasId: string
   name: string
   avatarUrl: string | null
   gender: Gender
@@ -21,6 +33,7 @@ export interface Person {
 
 export interface Relationship {
   id: string
+  canvasId: string
   type: RelationType
   fromPersonId: string
   toPersonId: string

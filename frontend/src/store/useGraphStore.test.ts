@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
-import type { Person, Relationship } from '../types'
+import type {
+  Canvas, Graph, Person, PersonInput, Relationship, RelationshipInput,
+} from '../types'
 import { __resetGraphStoreForTests, useGraphStore } from './useGraphStore'
 
 vi.mock('../api/client', () => ({
   api: {
+    getCanvases: vi.fn(),
+    createCanvas: vi.fn(),
+    renameCanvas: vi.fn(),
+    deleteCanvas: vi.fn(),
     getGraph: vi.fn(),
     updatePosition: vi.fn(),
     createPerson: vi.fn(),
@@ -17,9 +23,20 @@ vi.mock('../api/client', () => ({
   },
 }))
 
+function makeCanvas(overrides: Partial<Canvas> = {}): Canvas {
+  return {
+    id: 'c1',
+    name: '我的画布',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
 function makePerson(overrides: Partial<Person> = {}): Person {
   return {
     id: 'p1',
+    canvasId: 'c1',
     name: '测试',
     avatarUrl: null,
     gender: 'unknown',
@@ -39,6 +56,7 @@ function makePerson(overrides: Partial<Person> = {}): Person {
 function makeRelationship(overrides: Partial<Relationship> = {}): Relationship {
   return {
     id: 'r1',
+    canvasId: 'c1',
     type: 'spouse',
     fromPersonId: 'p1',
     toPersonId: 'p2',
@@ -51,6 +69,30 @@ function makeRelationship(overrides: Partial<Relationship> = {}): Relationship {
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
   }
+}
+
+const personInput: PersonInput = {
+  name: '新人物',
+  avatarUrl: '',
+  gender: 'unknown',
+  birthDate: '',
+  deathDate: '',
+  isDeceased: false,
+  address: '',
+  occupation: '',
+  x: 0,
+  y: 0,
+}
+
+const relationshipInput: RelationshipInput = {
+  type: 'spouse',
+  fromPersonId: 'p1',
+  toPersonId: 'p2',
+  isDivorced: false,
+  marriageDate: '',
+  divorceDate: '',
+  parentType: '',
+  parentRole: '',
 }
 
 interface Deferred<T> {
@@ -69,20 +111,40 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject }
 }
 
-async function seedPerson(person: Person): Promise<void> {
-  vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [person], relationships: [] })
-  await useGraphStore.getState().loadGraph()
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>()
+  return {
+    get length() {
+      return data.size
+    },
+    clear: () => {
+      data.clear()
+    },
+    getItem: (key) => data.get(key) ?? null,
+    key: (index) => Array.from(data.keys())[index] ?? null,
+    removeItem: (key) => {
+      data.delete(key)
+    },
+    setItem: (key, value) => {
+      data.set(key, String(value))
+    },
+  }
 }
 
-function positionOf(id = 'p1'): { x: number; y: number } {
-  const person = useGraphStore.getState().persons[id]
-  return { x: person.x, y: person.y }
-}
+const canvasA = makeCanvas({ id: 'c1', name: '画布一' })
+const canvasB = makeCanvas({ id: 'c2', name: '画布二' })
+const canvasC = makeCanvas({ id: 'c3', name: '画布三' })
+
+let storage: Storage
 
 beforeEach(() => {
   __resetGraphStoreForTests()
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  storage = createMemoryStorage()
+  vi.stubGlobal('localStorage', storage)
   useGraphStore.setState({
+    canvases: [canvasA],
+    currentCanvasId: canvasA.id,
     persons: {},
     relationships: {},
     selectedPersonId: null,
@@ -97,6 +159,458 @@ beforeEach(() => {
 afterEach(() => {
   __resetGraphStoreForTests()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
+})
+
+async function seedPerson(person: Person): Promise<void> {
+  vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [person], relationships: [] })
+  await useGraphStore.getState().loadGraph()
+}
+
+async function switchToB(graph: Graph = { persons: [], relationships: [] }): Promise<void> {
+  vi.mocked(api.getGraph).mockResolvedValueOnce(graph)
+  await useGraphStore.getState().switchCanvas(canvasB.id)
+}
+
+function positionOf(id = 'p1'): { x: number; y: number } {
+  const person = useGraphStore.getState().persons[id]
+  return { x: person.x, y: person.y }
+}
+
+describe('init', () => {
+  it('selects the first canvas and loads its graph when localStorage is unavailable', async () => {
+    vi.stubGlobal('localStorage', undefined)
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, canvasB])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [makePerson()], relationships: [] })
+
+    await useGraphStore.getState().init()
+
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([canvasA, canvasB])
+    expect(state.currentCanvasId).toBe('c1')
+    expect(state.persons.p1).toBeDefined()
+    expect(state.loading).toBe(false)
+    expect(state.loadError).toBeNull()
+    expect(api.getGraph).toHaveBeenCalledWith('c1')
+  })
+
+  it('uses a valid saved canvas id from localStorage', async () => {
+    storage.setItem('xtree.currentCanvasId', 'c2')
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, canvasB])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+
+    await useGraphStore.getState().init()
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.persons.p2).toBeDefined()
+    expect(api.getGraph).toHaveBeenCalledWith('c2')
+  })
+
+  it('falls back to the first canvas when the saved id is stale', async () => {
+    storage.setItem('xtree.currentCanvasId', 'deleted-canvas')
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, canvasB])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [], relationships: [] })
+
+    await useGraphStore.getState().init()
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c1')
+    expect(api.getGraph).toHaveBeenCalledWith('c1')
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c1')
+  })
+
+  it('treats an empty canvas list as a load failure', async () => {
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([])
+
+    await useGraphStore.getState().init()
+
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([])
+    expect(state.currentCanvasId).toBeNull()
+    expect(state.loading).toBe(false)
+    expect(state.loadError).not.toBeNull()
+    expect(api.getGraph).not.toHaveBeenCalled()
+  })
+
+  it('clears loadError when init retries successfully after a failure', async () => {
+    vi.mocked(api.getCanvases).mockRejectedValueOnce(new Error('网络错误'))
+    await useGraphStore.getState().init()
+    expect(useGraphStore.getState().loadError).toBe('网络错误')
+    expect(useGraphStore.getState().loading).toBe(false)
+
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [makePerson()], relationships: [] })
+    await useGraphStore.getState().init()
+
+    const state = useGraphStore.getState()
+    expect(state.loadError).toBeNull()
+    expect(state.loading).toBe(false)
+    expect(state.currentCanvasId).toBe('c1')
+    expect(state.persons.p1).toBeDefined()
+  })
+})
+
+describe('switchCanvas', () => {
+  it('clears old graph/selection/drawer, persists the id and loads the target canvas', async () => {
+    await seedPerson(makePerson())
+    useGraphStore.setState({
+      canvases: [canvasA, canvasB],
+      selectedPersonId: 'p1',
+      selectedEdgeId: 'r1',
+      drawerOpen: true,
+    })
+    const pending = deferred<Graph>()
+    vi.mocked(api.getGraph).mockReturnValueOnce(pending.promise)
+
+    const switching = useGraphStore.getState().switchCanvas('c2')
+
+    let state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.persons).toEqual({})
+    expect(state.relationships).toEqual({})
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.selectedEdgeId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+    expect(state.loading).toBe(true)
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c2')
+    expect(api.getGraph).toHaveBeenCalledWith('c2')
+
+    pending.resolve({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+    await switching
+
+    state = useGraphStore.getState()
+    expect(state.persons.p2).toBeDefined()
+    expect(state.persons.p1).toBeUndefined()
+    expect(state.loading).toBe(false)
+    expect(state.loadError).toBeNull()
+  })
+
+  it('ignores switching to the current canvas', async () => {
+    await seedPerson(makePerson())
+    vi.mocked(api.getGraph).mockClear()
+
+    await useGraphStore.getState().switchCanvas('c1')
+
+    expect(api.getGraph).not.toHaveBeenCalled()
+  })
+
+  it('ignores a stale load response after rapid switching', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB, canvasC] })
+    const loadA = deferred<Graph>()
+    const loadB = deferred<Graph>()
+    vi.mocked(api.getGraph)
+      .mockReturnValueOnce(loadA.promise)
+      .mockReturnValueOnce(loadB.promise)
+
+    const switchA = useGraphStore.getState().switchCanvas('c2')
+    const switchB = useGraphStore.getState().switchCanvas('c3')
+
+    loadB.resolve({
+      persons: [makePerson({ id: 'p3', canvasId: 'c3' })],
+      relationships: [],
+    })
+    await switchB
+    expect(useGraphStore.getState().persons.p3).toBeDefined()
+    expect(useGraphStore.getState().currentCanvasId).toBe('c3')
+
+    loadA.resolve({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+    await switchA
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.persons.p3).toBeDefined()
+    expect(state.persons.p2).toBeUndefined()
+    expect(state.loading).toBe(false)
+    expect(state.loadError).toBeNull()
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
+
+  it('ignores a stale load failure after switching away', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB, canvasC] })
+    const loadA = deferred<Graph>()
+    vi.mocked(api.getGraph)
+      .mockReturnValueOnce(loadA.promise)
+      .mockResolvedValueOnce({
+        persons: [makePerson({ id: 'p3', canvasId: 'c3' })],
+        relationships: [],
+      })
+
+    const switchA = useGraphStore.getState().switchCanvas('c2')
+    await useGraphStore.getState().switchCanvas('c3')
+
+    loadA.reject(new Error('旧画布加载失败'))
+    await switchA
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.persons.p3).toBeDefined()
+    expect(state.loadError).toBeNull()
+    expect(state.loading).toBe(false)
+  })
+
+  it('keeps the selected canvas id and error on load failure, then retries', async () => {
+    vi.mocked(api.getGraph).mockRejectedValueOnce(new Error('加载失败'))
+
+    await useGraphStore.getState().switchCanvas('c2')
+    let state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.loadError).toBe('加载失败')
+    expect(state.loading).toBe(false)
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c2')
+
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+    await useGraphStore.getState().loadGraph()
+
+    state = useGraphStore.getState()
+    expect(state.loadError).toBeNull()
+    expect(state.loading).toBe(false)
+    expect(state.persons.p2).toBeDefined()
+  })
+})
+
+describe('stale canvas write guards', () => {
+  it('does not let a stale createPerson pollute the new canvas', async () => {
+    await seedPerson(makePerson())
+    const pending = deferred<Person>()
+    vi.mocked(api.createPerson).mockReturnValueOnce(pending.promise)
+
+    const creating = useGraphStore.getState().createPerson(personInput)
+    await switchToB({ persons: [makePerson({ id: 'p2', canvasId: 'c2' })], relationships: [] })
+
+    const created = makePerson({ id: 'old-person', canvasId: 'c1' })
+    pending.resolve(created)
+    await expect(creating).resolves.toBe(created)
+
+    const state = useGraphStore.getState()
+    expect(api.createPerson).toHaveBeenCalledWith('c1', personInput)
+    expect(state.persons['old-person']).toBeUndefined()
+    expect(Object.keys(state.persons)).toEqual(['p2'])
+  })
+
+  it('does not let a stale updatePerson overwrite the new canvas', async () => {
+    await seedPerson(makePerson({ name: '旧名字' }))
+    const pending = deferred<Person>()
+    vi.mocked(api.updatePerson).mockReturnValueOnce(pending.promise)
+
+    const updating = useGraphStore.getState().updatePerson('p1', personInput)
+    await switchToB({
+      persons: [makePerson({ id: 'p1', canvasId: 'c2', name: '新画布人物' })],
+      relationships: [],
+    })
+
+    const updated = makePerson({ id: 'p1', canvasId: 'c1', name: '旧画布更新' })
+    pending.resolve(updated)
+    await expect(updating).resolves.toBe(updated)
+
+    const state = useGraphStore.getState()
+    expect(api.updatePerson).toHaveBeenCalledWith('c1', 'p1', personInput)
+    expect(state.persons.p1.name).toBe('新画布人物')
+  })
+
+  it('does not let a stale deletePerson remove new canvas state or selection', async () => {
+    await seedPerson(makePerson())
+    const pending = deferred<{ id: string }>()
+    vi.mocked(api.deletePerson).mockReturnValueOnce(pending.promise)
+
+    const deleting = useGraphStore.getState().deletePerson('p1')
+    await switchToB({ persons: [makePerson({ id: 'p1', canvasId: 'c2' })], relationships: [] })
+    useGraphStore.setState({ selectedPersonId: 'p1', drawerOpen: true })
+
+    pending.resolve({ id: 'p1' })
+    await deleting
+
+    const state = useGraphStore.getState()
+    expect(api.deletePerson).toHaveBeenCalledWith('c1', 'p1')
+    expect(state.persons.p1).toBeDefined()
+    expect(state.selectedPersonId).toBe('p1')
+    expect(state.drawerOpen).toBe(true)
+  })
+
+  it('does not let a stale createRelationship pollute the new canvas', async () => {
+    await seedPerson(makePerson())
+    const pending = deferred<Relationship>()
+    vi.mocked(api.createRelationship).mockReturnValueOnce(pending.promise)
+
+    const creating = useGraphStore.getState().createRelationship(relationshipInput)
+    await switchToB({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [makeRelationship({ id: 'r1', canvasId: 'c2', fromPersonId: 'p2', toPersonId: 'p1' })],
+    })
+
+    const created = makeRelationship({ id: 'r1', canvasId: 'c1' })
+    pending.resolve(created)
+    await expect(creating).resolves.toBe(created)
+
+    const state = useGraphStore.getState()
+    expect(api.createRelationship).toHaveBeenCalledWith('c1', relationshipInput)
+    expect(state.relationships.r1.canvasId).toBe('c2')
+  })
+
+  it('does not let a stale position save success overwrite the new canvas', async () => {
+    await seedPerson(makePerson({ x: 0, y: 0 }))
+    useGraphStore.getState().movePersonLocal('p1', 10, 20)
+    const pending = deferred<Person>()
+    vi.mocked(api.updatePosition).mockReturnValueOnce(pending.promise)
+
+    const saving = useGraphStore.getState().savePersonPosition('p1', { x: 0, y: 0 })
+    await switchToB({
+      persons: [makePerson({ id: 'p1', canvasId: 'c2', x: 5, y: 6 })],
+      relationships: [],
+    })
+
+    pending.resolve(makePerson({ id: 'p1', canvasId: 'c1', x: 10, y: 20 }))
+    await saving
+
+    expect(api.updatePosition).toHaveBeenCalledWith('c1', 'p1', 10, 20)
+    expect(positionOf('p1')).toEqual({ x: 5, y: 6 })
+    expect(useGraphStore.getState().toast).toBeNull()
+  })
+
+  it('does not let a stale position save failure roll back or toast on the new canvas', async () => {
+    await seedPerson(makePerson({ x: 0, y: 0 }))
+    useGraphStore.getState().movePersonLocal('p1', 10, 20)
+    const pending = deferred<Person>()
+    vi.mocked(api.updatePosition).mockReturnValueOnce(pending.promise)
+
+    const saving = useGraphStore.getState().savePersonPosition('p1', { x: 0, y: 0 })
+    await switchToB({
+      persons: [makePerson({ id: 'p1', canvasId: 'c2', x: 5, y: 6 })],
+      relationships: [],
+    })
+
+    pending.reject(new Error('旧画布保存失败'))
+    await saving
+
+    expect(positionOf('p1')).toEqual({ x: 5, y: 6 })
+    expect(useGraphStore.getState().toast).toBeNull()
+  })
+
+  it('throws when there is no selected canvas', async () => {
+    useGraphStore.setState({ currentCanvasId: null })
+
+    await expect(useGraphStore.getState().createPerson(personInput)).rejects.toThrow('未选择画布')
+    expect(api.createPerson).not.toHaveBeenCalled()
+  })
+})
+
+describe('canvas management actions', () => {
+  it('createCanvas refreshes the list and switches to the new canvas', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB], currentCanvasId: 'c1' })
+    vi.mocked(api.createCanvas).mockResolvedValueOnce(canvasC)
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, canvasB, canvasC])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p3', canvasId: 'c3' })],
+      relationships: [],
+    })
+
+    const created = await useGraphStore.getState().createCanvas('画布三')
+
+    expect(created).toEqual(canvasC)
+    expect(api.createCanvas).toHaveBeenCalledWith({ name: '画布三' })
+    expect(api.getCanvases).toHaveBeenCalled()
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([canvasA, canvasB, canvasC])
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.persons.p3).toBeDefined()
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
+
+  it('renameCanvas updates the canvas list and current canvas name', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB], currentCanvasId: 'c1' })
+    const renamed = makeCanvas({ ...canvasA, name: '新名称' })
+    vi.mocked(api.renameCanvas).mockResolvedValueOnce(renamed)
+
+    const result = await useGraphStore.getState().renameCanvas('c1', '新名称')
+
+    expect(result).toEqual(renamed)
+    expect(api.renameCanvas).toHaveBeenCalledWith('c1', { name: '新名称' })
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([renamed, canvasB])
+    expect(state.currentCanvasId).toBe('c1')
+  })
+
+  it('deleteCanvas of the current canvas switches to the first remaining canvas and loads it', async () => {
+    await seedPerson(makePerson())
+    useGraphStore.setState({
+      canvases: [canvasA, canvasB],
+      selectedPersonId: 'p1',
+      drawerOpen: true,
+    })
+    vi.mocked(api.deleteCanvas).mockResolvedValueOnce({ id: 'c1' })
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+
+    await useGraphStore.getState().deleteCanvas('c1')
+
+    expect(api.deleteCanvas).toHaveBeenCalledWith('c1')
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([canvasB])
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.persons.p2).toBeDefined()
+    expect(state.persons.p1).toBeUndefined()
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+    expect(state.loading).toBe(false)
+    expect(api.getGraph).toHaveBeenCalledWith('c2')
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c2')
+  })
+
+  it('deleteCanvas of a non-current canvas keeps the current canvas intact', async () => {
+    await seedPerson(makePerson())
+    useGraphStore.setState({ canvases: [canvasA, canvasB], currentCanvasId: 'c1' })
+    vi.mocked(api.deleteCanvas).mockResolvedValueOnce({ id: 'c2' })
+    vi.mocked(api.getGraph).mockClear()
+
+    await useGraphStore.getState().deleteCanvas('c2')
+
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([canvasA])
+    expect(state.currentCanvasId).toBe('c1')
+    expect(state.persons.p1).toBeDefined()
+    expect(api.getGraph).not.toHaveBeenCalled()
+  })
+
+  it('deleteCanvas of the last canvas clears state safely', async () => {
+    useGraphStore.setState({
+      canvases: [canvasA],
+      currentCanvasId: 'c1',
+      persons: { p1: makePerson() },
+      relationships: { r1: makeRelationship() },
+      selectedPersonId: 'p1',
+      selectedEdgeId: 'r1',
+      drawerOpen: true,
+    })
+    vi.mocked(api.deleteCanvas).mockResolvedValueOnce({ id: 'c1' })
+
+    await useGraphStore.getState().deleteCanvas('c1')
+
+    const state = useGraphStore.getState()
+    expect(state.canvases).toEqual([])
+    expect(state.currentCanvasId).toBeNull()
+    expect(state.persons).toEqual({})
+    expect(state.relationships).toEqual({})
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.selectedEdgeId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+    expect(state.loading).toBe(false)
+    expect(state.loadError).toBeNull()
+    expect(api.getGraph).not.toHaveBeenCalled()
+  })
 })
 
 describe('savePersonPosition', () => {
@@ -107,6 +621,7 @@ describe('savePersonPosition', () => {
 
     await useGraphStore.getState().savePersonPosition('p1', { x: 0, y: 0 })
     expect(positionOf()).toEqual({ x: 10, y: 20 })
+    expect(api.updatePosition).toHaveBeenCalledWith('c1', 'p1', 10, 20)
 
     useGraphStore.getState().movePersonLocal('p1', 30, 40)
     vi.mocked(api.updatePosition).mockRejectedValueOnce(new Error('保存失败'))
@@ -214,6 +729,7 @@ describe('selected edge cleanup on deletion', () => {
 
     await useGraphStore.getState().deleteRelationship('r1')
 
+    expect(api.deleteRelationship).toHaveBeenCalledWith('c1', 'r1')
     expect(useGraphStore.getState().selectedEdgeId).toBeNull()
     expect(useGraphStore.getState().relationships.r1).toBeUndefined()
   })
@@ -274,6 +790,7 @@ describe('selected edge cleanup on deletion', () => {
 
     await useGraphStore.getState().deletePerson('p1')
 
+    expect(api.deletePerson).toHaveBeenCalledWith('c1', 'p1')
     expect(useGraphStore.getState().selectedEdgeId).toBeNull()
     expect(useGraphStore.getState().relationships).toEqual({
       r2: expect.objectContaining({ id: 'r2' }),
@@ -342,5 +859,6 @@ describe('persisted position lifecycle', () => {
     await useGraphStore.getState().savePersonPosition('p2', { x: 8, y: 8 })
 
     expect(positionOf('p2')).toEqual({ x: 3, y: 4 })
+    expect(api.createPerson).toHaveBeenCalledWith('c1', expect.objectContaining({ name: '新人物' }))
   })
 })

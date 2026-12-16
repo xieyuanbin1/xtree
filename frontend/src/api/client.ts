@@ -1,5 +1,6 @@
 import type {
-  Graph, Person, PersonInput, Relationship, RelationshipInput, RelationshipUpdateInput,
+  Canvas, CanvasInput, Graph, Person, PersonInput, Relationship, RelationshipInput,
+  RelationshipUpdateInput,
 } from '../types'
 
 const BASE = '/api/v1'
@@ -48,22 +49,41 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 })
 
 export const api = {
-  getGraph: () => request<Graph>('/graph'),
-  createPerson: (input: PersonInput) => request<Person>('/persons', jsonInit('POST', input)),
-  updatePerson: (id: string, input: PersonInput) =>
-    request<Person>(`/persons/${id}`, jsonInit('PUT', input)),
-  updatePosition: (id: string, x: number, y: number) =>
-    request<Person>(`/persons/${id}/position`, jsonInit('PATCH', { x, y })),
-  deletePerson: (id: string) => request<{ id: string }>(`/persons/${id}`, { method: 'DELETE' }),
+  getCanvases: () => request<Canvas[]>('/canvases'),
+  createCanvas: (input: CanvasInput) =>
+    request<Canvas>('/canvases', jsonInit('POST', input)),
+  renameCanvas: (id: string, input: CanvasInput) =>
+    request<Canvas>(`/canvases/${id}`, jsonInit('PATCH', input)),
+  deleteCanvas: (id: string) =>
+    request<{ id: string }>(`/canvases/${id}`, { method: 'DELETE' }),
+
+  getGraph: (canvasId: string) => request<Graph>(`/canvases/${canvasId}/graph`),
+  createPerson: (canvasId: string, input: PersonInput) =>
+    request<Person>(`/canvases/${canvasId}/persons`, jsonInit('POST', input)),
+  updatePerson: (canvasId: string, id: string, input: PersonInput) =>
+    request<Person>(`/canvases/${canvasId}/persons/${id}`, jsonInit('PUT', input)),
+  updatePosition: (canvasId: string, id: string, x: number, y: number) =>
+    request<Person>(
+      `/canvases/${canvasId}/persons/${id}/position`,
+      jsonInit('PATCH', { x, y }),
+    ),
+  deletePerson: (canvasId: string, id: string) =>
+    request<{ id: string }>(`/canvases/${canvasId}/persons/${id}`, { method: 'DELETE' }),
   uploadAvatar: async (file: File) => {
     const fd = new FormData()
     fd.append('file', file)
     return request<{ url: string }>('/uploads/avatar', { method: 'POST', body: fd })
   },
-  createRelationship: (input: RelationshipInput) =>
-    request<Relationship>('/relationships', jsonInit('POST', input)),
-  updateRelationship: (id: string, input: RelationshipUpdateInput) =>
-    request<Relationship>(`/relationships/${id}`, jsonInit('PATCH', input)),
-  deleteRelationship: (id: string) =>
-    request<{ id: string }>(`/relationships/${id}`, { method: 'DELETE' }),
+  createRelationship: (canvasId: string, input: RelationshipInput) =>
+    request<Relationship>(
+      `/canvases/${canvasId}/relationships`,
+      jsonInit('POST', input),
+    ),
+  updateRelationship: (canvasId: string, id: string, input: RelationshipUpdateInput) =>
+    request<Relationship>(
+      `/canvases/${canvasId}/relationships/${id}`,
+      jsonInit('PATCH', input),
+    ),
+  deleteRelationship: (canvasId: string, id: string) =>
+    request<{ id: string }>(`/canvases/${canvasId}/relationships/${id}`, { method: 'DELETE' }),
 }
