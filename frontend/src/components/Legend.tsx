@@ -1,0 +1,35 @@
+export default function Legend() {
+  return (
+    <div className="legend" aria-label="图例">
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="14" viewBox="0 0 36 14">
+          <line x1="2" y1="7" x2="34" y2="7" className="edge spouse" strokeWidth="2" />
+        </svg>
+        <span>配偶</span>
+      </div>
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="14" viewBox="0 0 36 14">
+          <line x1="2" y1="7" x2="34" y2="7" className="edge spouse divorced" strokeWidth="2" />
+        </svg>
+        <span>离异</span>
+      </div>
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="16" viewBox="0 0 36 16">
+          <path d="M2 2 L2 8 L34 8 L34 14" className="edge family biological" strokeWidth="2" />
+        </svg>
+        <span>生父母子女</span>
+      </div>
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="16" viewBox="0 0 36 16">
+          <path d="M2 2 L2 8 L34 8 L34 14" className="edge family adoptive" strokeWidth="2" />
+          <text x="18" y="6" className="edge-label legend-label">养</text>
+        </svg>
+        <span>养父母子女</span>
+      </div>
+      <div className="legend-item">
+        <span className="legend-card" />
+        <span>已故</span>
+      </div>
+    </div>
+  )
+}
