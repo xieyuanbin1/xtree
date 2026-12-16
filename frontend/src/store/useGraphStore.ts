@@ -42,11 +42,15 @@ interface GraphState {
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 const positionSaveSeq = new Map<string, number>()
 const persistedPositions = new Map<string, { x: number; y: number }>()
+let nextPositionSaveSeq = 0
 let graphLoadSeq = 0
+let initGeneration = 0
 let loadedCanvasId: string | null = null
 
 function nextSaveSeq(id: string): number {
-  const seq = (positionSaveSeq.get(id) ?? 0) + 1
+  // Monotonic across canvas switches so a stale save can never alias a newer
+  // save of a same-id person after resetPositionState clears the map.
+  const seq = ++nextPositionSaveSeq
   positionSaveSeq.set(id, seq)
   return seq
 }
@@ -94,9 +98,11 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   toast: null,
 
   init: async () => {
+    const generation = ++initGeneration
     set({ loading: true, loadError: null })
     try {
       const canvases = await api.getCanvases()
+      if (generation !== initGeneration) return
       const saved = readSavedCanvasId()
       const chosen = saved && canvases.some((c) => c.id === saved)
         ? saved
@@ -118,6 +124,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       saveCanvasId(chosen)
       await get().loadGraph(chosen)
     } catch (err) {
+      if (generation !== initGeneration) return
       set({ loadError: errorMessage(err, '加载画布列表失败'), loading: false })
     }
   },
@@ -420,6 +427,8 @@ export function __resetGraphStoreForTests(): void {
   }
   positionSaveSeq.clear()
   persistedPositions.clear()
+  nextPositionSaveSeq = 0
   graphLoadSeq = 0
+  initGeneration = 0
   loadedCanvasId = null
 }

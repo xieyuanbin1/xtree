@@ -1,5 +1,6 @@
 import { useReactFlow, useViewport } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
+import CanvasSwitcher from './CanvasSwitcher'
 
 interface Props {
   onAddPerson: (x: number, y: number) => void
@@ -33,7 +34,10 @@ export default function Toolbar({ onAddPerson }: Props) {
 
   return (
     <header className="toolbar">
-      <h1 className="toolbar-title">人物关系图</h1>
+      <div className="toolbar-left">
+        <h1 className="toolbar-title">人物关系图</h1>
+        <CanvasSwitcher />
+      </div>
       <div className="toolbar-actions">
         <button
           type="button"

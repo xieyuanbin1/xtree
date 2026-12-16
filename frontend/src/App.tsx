@@ -9,17 +9,27 @@ import Toolbar from './components/Toolbar'
 import { useGraphStore } from './store/useGraphStore'
 
 export default function App() {
-  const loadGraph = useGraphStore((s) => s.loadGraph)
+  const init = useGraphStore((s) => s.init)
   const loading = useGraphStore((s) => s.loading)
   const loadError = useGraphStore((s) => s.loadError)
+  const currentCanvasId = useGraphStore((s) => s.currentCanvasId)
   const selectPerson = useGraphStore((s) => s.selectPerson)
 
   const [creatingAt, setCreatingAt] = useState<{ x: number; y: number } | null>(null)
   const [connectBetween, setConnectBetween] = useState<{ a: string; b: string } | null>(null)
 
   useEffect(() => {
-    void loadGraph()
-  }, [loadGraph])
+    void init()
+  }, [init])
+
+  // Close canvas-modal creation/dialog state when the active canvas changes.
+  useEffect(() => {
+    // Resetting modal state on canvas switch is intentional cross-store sync.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setCreatingAt(null)
+    // oxlint-disable-next-line react/set-state-in-effect
+    setConnectBetween(null)
+  }, [currentCanvasId])
 
   return (
     <div className="app">
@@ -36,7 +46,7 @@ export default function App() {
               type="button"
               className="btn primary"
               onClick={() => {
-                void loadGraph()
+                void init()
               }}
             >
               重试
@@ -45,6 +55,7 @@ export default function App() {
         ) : (
           <>
             <Canvas
+              key={currentCanvasId ?? 'none'}
               onPaneDoubleClick={(x, y) => setCreatingAt({ x, y })}
               onConnectPair={(a, b) => setConnectBetween({ a, b })}
             />

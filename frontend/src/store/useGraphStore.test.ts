@@ -252,6 +252,64 @@ describe('init', () => {
     expect(state.currentCanvasId).toBe('c1')
     expect(state.persons.p1).toBeDefined()
   })
+
+  it('ignores a stale getCanvases success after a newer init succeeds', async () => {
+    const firstFetch = deferred<Canvas[]>()
+    vi.mocked(api.getCanvases)
+      .mockReturnValueOnce(firstFetch.promise)
+      .mockResolvedValueOnce([canvasB])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+
+    const firstInit = useGraphStore.getState().init()
+    const secondInit = useGraphStore.getState().init()
+    await secondInit
+
+    let state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.canvases).toEqual([canvasB])
+    expect(state.persons.p2).toBeDefined()
+
+    firstFetch.resolve([canvasA])
+    await firstInit
+
+    state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.canvases).toEqual([canvasB])
+    expect(state.persons.p2).toBeDefined()
+    expect(state.persons.p1).toBeUndefined()
+    expect(state.loadError).toBeNull()
+    expect(state.loading).toBe(false)
+    expect(api.getGraph).toHaveBeenCalledTimes(1)
+    expect(api.getGraph).toHaveBeenCalledWith('c2')
+  })
+
+  it('ignores a stale init failure after a newer init succeeds', async () => {
+    const firstFetch = deferred<Canvas[]>()
+    vi.mocked(api.getCanvases)
+      .mockReturnValueOnce(firstFetch.promise)
+      .mockResolvedValueOnce([canvasB])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+
+    const firstInit = useGraphStore.getState().init()
+    const secondInit = useGraphStore.getState().init()
+    await secondInit
+
+    firstFetch.reject(new Error('旧初始化失败'))
+    await firstInit
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.canvases).toEqual([canvasB])
+    expect(state.persons.p2).toBeDefined()
+    expect(state.loadError).toBeNull()
+    expect(state.loading).toBe(false)
+  })
 })
 
 describe('switchCanvas', () => {
@@ -716,6 +774,40 @@ describe('savePersonPosition', () => {
     await save
 
     expect(positionOf()).toEqual({ x: 30, y: 0 })
+  })
+
+  it('does not alias a stale position save sequence after switching away and back', async () => {
+    await seedPerson(makePerson({ x: 0, y: 0 }))
+    useGraphStore.getState().movePersonLocal('p1', 10, 20)
+    const oldSave = deferred<Person>()
+    vi.mocked(api.updatePosition).mockReturnValueOnce(oldSave.promise)
+    const savingOld = useGraphStore.getState().savePersonPosition('p1', { x: 0, y: 0 })
+
+    await switchToB()
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ x: 10, y: 20 })],
+      relationships: [],
+    })
+    await useGraphStore.getState().switchCanvas(canvasA.id)
+
+    useGraphStore.getState().movePersonLocal('p1', 30, 40)
+    const newSave = deferred<Person>()
+    vi.mocked(api.updatePosition).mockReturnValueOnce(newSave.promise)
+    const savingNew = useGraphStore.getState().savePersonPosition('p1', { x: 10, y: 20 })
+
+    newSave.resolve(makePerson({ x: 30, y: 40 }))
+    await savingNew
+    expect(positionOf()).toEqual({ x: 30, y: 40 })
+
+    oldSave.resolve(makePerson({ x: 10, y: 20 }))
+    await savingOld
+
+    useGraphStore.getState().movePersonLocal('p1', 50, 60)
+    vi.mocked(api.updatePosition).mockRejectedValueOnce(new Error('保存失败'))
+    await useGraphStore.getState().savePersonPosition('p1', { x: 30, y: 40 })
+
+    expect(positionOf()).toEqual({ x: 30, y: 40 })
+    expect(useGraphStore.getState().toast).toBe('保存失败')
   })
 })
 

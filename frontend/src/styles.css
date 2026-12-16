@@ -106,7 +106,16 @@ button {
   z-index: 20;
 }
 
+.toolbar-left {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
 .toolbar-title {
+  flex: 0 0 auto;
   margin: 0;
   min-width: 0;
   font-size: 17px;
@@ -114,6 +123,55 @@ button {
   letter-spacing: 0.2px;
   color: var(--color-text);
   white-space: nowrap;
+}
+
+.canvas-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.canvas-select {
+  flex: 0 1 170px;
+  width: 170px;
+  max-width: 200px;
+  min-width: 96px;
+  height: var(--button-height);
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.canvas-select:not(:disabled):hover {
+  border-color: var(--color-border-hover);
+}
+
+.canvas-select:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--focus-ring);
+}
+
+.canvas-select:disabled {
+  opacity: 0.55;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.canvas-switcher .btn {
+  flex: 0 0 auto;
+  padding: 0 9px;
 }
 
 .toolbar-actions {
@@ -1137,6 +1195,24 @@ button {
   .toolbar {
     gap: 12px;
     padding: 0 12px;
+  }
+
+  .toolbar-left {
+    gap: 8px;
+  }
+
+  .canvas-switcher {
+    gap: 4px;
+  }
+
+  .canvas-select {
+    flex-basis: 130px;
+    width: 130px;
+    max-width: 140px;
+  }
+
+  .canvas-switcher .btn {
+    padding: 0 8px;
   }
 
   .toolbar-actions {
