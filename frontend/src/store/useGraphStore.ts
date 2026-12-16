@@ -19,6 +19,7 @@ interface GraphState {
   selectPerson: (id: string | null) => void
   closeDrawer: () => void
   selectEdge: (edgeId: string | null) => void
+  clearSelection: () => void
   movePersonLocal: (id: string, x: number, y: number) => void
   savePersonPosition: (id: string, prev: { x: number; y: number }) => Promise<void>
   createPerson: (input: PersonInput) => Promise<Person>
@@ -31,6 +32,13 @@ interface GraphState {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
+const positionSaveSeq = new Map<string, number>()
+
+function nextSaveSeq(id: string): number {
+  const seq = (positionSaveSeq.get(id) ?? 0) + 1
+  positionSaveSeq.set(id, seq)
+  return seq
+}
 
 function toRecord<T extends { id: string }>(items: T[]): Record<string, T> {
   const out: Record<string, T> = {}
@@ -48,7 +56,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   selectedPersonId: null,
   selectedEdgeId: null,
   drawerOpen: false,
-  loading: false,
+  loading: true,
   loadError: null,
   toast: null,
 
@@ -94,6 +102,23 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     set({ selectedEdgeId: edgeId, drawerOpen: false, selectedPersonId: null })
   },
 
+  clearSelection: () => {
+    set((s) => {
+      if (
+        s.selectedPersonId === null &&
+        s.selectedEdgeId === null &&
+        !s.drawerOpen
+      ) {
+        return s
+      }
+      return {
+        selectedPersonId: null,
+        selectedEdgeId: null,
+        drawerOpen: false,
+      }
+    })
+  },
+
   movePersonLocal: (id, x, y) => {
     set((s) => {
       const person = s.persons[id]
@@ -105,13 +130,28 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   savePersonPosition: async (id, prev) => {
     const person = get().persons[id]
     if (!person) return
+    const attempted = { x: person.x, y: person.y }
+    const seq = nextSaveSeq(id)
+    const isLatest = () => positionSaveSeq.get(id) === seq
+
     try {
-      const updated = await api.updatePosition(id, person.x, person.y)
-      set((s) => ({ persons: { ...s.persons, [id]: updated } }))
-    } catch (err) {
+      const updated = await api.updatePosition(id, attempted.x, attempted.y)
+      if (!isLatest()) return
       set((s) => {
         const current = s.persons[id]
         if (!current) return s
+        if (current.x !== attempted.x || current.y !== attempted.y) {
+          // A newer local position exists; don't overwrite it with this response.
+          return s
+        }
+        return { persons: { ...s.persons, [id]: updated } }
+      })
+    } catch (err) {
+      if (!isLatest()) return
+      set((s) => {
+        const current = s.persons[id]
+        if (!current) return s
+        if (current.x !== attempted.x || current.y !== attempted.y) return s
         return { persons: { ...s.persons, [id]: { ...current, x: prev.x, y: prev.y } } }
       })
       get().showToast(errorMessage(err, '保存位置失败'))

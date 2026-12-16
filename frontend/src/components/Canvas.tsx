@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
@@ -6,11 +6,12 @@ import {
   ReactFlow,
   type Edge,
   type EdgeMouseHandler,
-  type NodeChangeset,
   type NodeMouseHandler,
+  type OnNodesChange,
   type OnNodeDrag,
 } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
+import type { Person } from '../types'
 import { buildFamilyGroups } from '../utils/family'
 import PersonCardNode, { type PersonNode } from './PersonCardNode'
 import SpouseEdge from './edges/SpouseEdge'
@@ -20,50 +21,137 @@ import EmptyState from './EmptyState'
 const nodeTypes = { person: PersonCardNode }
 const edgeTypes = { spouse: SpouseEdge, family: FamilyEdge }
 
+function sameCardData(a: Person, b: Person): boolean {
+  return (
+    a.name === b.name &&
+    a.avatarUrl === b.avatarUrl &&
+    a.gender === b.gender &&
+    a.birthDate === b.birthDate &&
+    a.deathDate === b.deathDate &&
+    a.isDeceased === b.isDeceased &&
+    a.address === b.address &&
+    a.occupation === b.occupation &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  )
+}
+
+function createPersonNode(person: Person): PersonNode {
+  return {
+    id: person.id,
+    type: 'person',
+    position: { x: person.x, y: person.y },
+    data: { person },
+    draggable: true,
+    selectable: false,
+  }
+}
+
+/**
+ * Reconcile React Flow's local node objects with store persons.
+ * Existing node objects keep their measured dimensions and handleBounds while
+ * data/position updates are applied. Returns the previous array when nothing
+ * changed so React Flow skips a redundant adopt pass.
+ */
+function reconcileNodes(
+  prev: PersonNode[],
+  persons: Record<string, Person>,
+): PersonNode[] {
+  const next: PersonNode[] = []
+  const seen = new Set<string>()
+  let changed = false
+
+  for (const node of prev) {
+    const person = persons[node.id]
+    if (!person) {
+      changed = true
+      continue
+    }
+    seen.add(node.id)
+    const positionChanged =
+      node.position.x !== person.x || node.position.y !== person.y
+    const dataChanged = !sameCardData(node.data.person, person)
+    if (!positionChanged && !dataChanged) {
+      next.push(node)
+      continue
+    }
+    changed = true
+    next.push({
+      ...node,
+      position: positionChanged
+        ? { x: person.x, y: person.y }
+        : node.position,
+      data: dataChanged ? { ...node.data, person } : node.data,
+    })
+  }
+
+  for (const person of Object.values(persons)) {
+    if (seen.has(person.id)) continue
+    changed = true
+    next.push(createPersonNode(person))
+  }
+
+  return changed ? next : prev
+}
+
 export default function Canvas() {
-  const persons = useGraphStore((s) => s.persons)
+  const hasPersons = useGraphStore((s) => Object.keys(s.persons).length > 0)
   const relationships = useGraphStore((s) => s.relationships)
-  const selectedPersonId = useGraphStore((s) => s.selectedPersonId)
   const loading = useGraphStore((s) => s.loading)
   const movePersonLocal = useGraphStore((s) => s.movePersonLocal)
   const savePersonPosition = useGraphStore((s) => s.savePersonPosition)
   const selectPerson = useGraphStore((s) => s.selectPerson)
   const selectEdge = useGraphStore((s) => s.selectEdge)
+  const clearSelection = useGraphStore((s) => s.clearSelection)
 
   const dragOriginsRef = useRef<Record<string, { x: number; y: number }>>({})
 
-  const nodes = useMemo<PersonNode[]>(
+  const [nodes, setNodes] = useState<PersonNode[]>(() =>
+    reconcileNodes([], useGraphStore.getState().persons),
+  )
+
+  // Keep local node state in sync with store persons (add/remove/data/position).
+  // Position changes driven by drag already match the local node, so this is a
+  // cheap no-op while dragging.
+  useEffect(
     () =>
-      Object.values(persons).map((p) => ({
-        id: p.id,
-        type: 'person',
-        position: { x: p.x, y: p.y },
-        data: { person: p },
-        draggable: true,
-        selectable: false,
-        zIndex: p.id === selectedPersonId ? 10 : 0,
-      })),
-    [persons, selectedPersonId],
+      useGraphStore.subscribe((state, prevState) => {
+        if (state.persons !== prevState.persons) {
+          setNodes((prev) => reconcileNodes(prev, state.persons))
+        }
+      }),
+    [],
+  )
+
+  const onNodesChange: OnNodesChange<PersonNode> = useCallback(
+    (changes) => {
+      setNodes((prev) => changes.applyTo(prev))
+      for (const change of changes.getByType('position')) {
+        if (change.position) {
+          movePersonLocal(change.id, change.position.x, change.position.y)
+        }
+      }
+    },
+    [movePersonLocal],
   )
 
   const edges = useMemo<Edge[]>(() => {
+    const rels = Object.values(relationships)
     const list: Edge[] = []
-    for (const r of Object.values(relationships)) {
-      if (r.type === 'spouse') {
-        list.push({
-          id: `spouse:${r.id}`,
-          source: r.fromPersonId,
-          target: r.toPersonId,
-          sourceHandle: 'center-src',
-          targetHandle: 'center-tgt',
-          type: 'spouse',
-          data: { relationshipId: r.id, isDivorced: r.isDivorced },
-          selectable: true,
-        })
-      }
+    for (const r of rels) {
+      if (r.type !== 'spouse') continue
+      list.push({
+        id: `spouse:${r.id}`,
+        source: r.fromPersonId,
+        target: r.toPersonId,
+        sourceHandle: 'center-src',
+        targetHandle: 'center-tgt',
+        type: 'spouse',
+        data: { relationshipId: r.id, isDivorced: r.isDivorced },
+        selectable: true,
+      })
     }
-    for (const g of buildFamilyGroups(Object.values(relationships))) {
-      if (!persons[g.parentIds[0]] || !persons[g.childIds[0]]) continue
+    for (const g of buildFamilyGroups(rels)) {
       list.push({
         id: `family:${g.key}`,
         source: g.parentIds[0],
@@ -76,18 +164,7 @@ export default function Canvas() {
       })
     }
     return list
-  }, [relationships, persons])
-
-  const onNodesChange = useCallback(
-    (changes: NodeChangeset) => {
-      for (const change of changes) {
-        if (change.type === 'position' && change.position) {
-          movePersonLocal(change.id, change.position.x, change.position.y)
-        }
-      }
-    },
-    [movePersonLocal],
-  )
+  }, [relationships])
 
   const onNodeDragStart: OnNodeDrag = useCallback((_event, node) => {
     dragOriginsRef.current[node.id] = { x: node.position.x, y: node.position.y }
@@ -116,9 +193,8 @@ export default function Canvas() {
   )
 
   const onPaneClick = useCallback(() => {
-    selectPerson(null)
-    selectEdge(null)
-  }, [selectPerson, selectEdge])
+    clearSelection()
+  }, [clearSelection])
 
   const onEdgeClick: EdgeMouseHandler = useCallback(
     (_event, edge) => {
@@ -149,7 +225,7 @@ export default function Canvas() {
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#cfd6e0" />
       </ReactFlow>
-      {Object.keys(persons).length === 0 && !loading && <EmptyState />}
+      {!hasPersons && !loading && <EmptyState />}
     </>
   )
 }

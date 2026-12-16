@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { EdgeProps } from '@xyflow/react'
+import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../../store/useGraphStore'
 import {
   familyGeometry,
@@ -9,18 +10,38 @@ import {
 } from '../../utils/family'
 
 export default function FamilyEdge({ id, data }: EdgeProps) {
-  const persons = useGraphStore((s) => s.persons)
   const selected = useGraphStore((s) => s.selectedEdgeId === id)
   const group = data as unknown as FamilyGroup | undefined
 
+  const coords = useGraphStore(
+    useShallow((s) => {
+      if (!group) return []
+      const values: (number | null)[] = []
+      for (const parentId of group.parentIds) {
+        const person = s.persons[parentId]
+        values.push(person ? person.x : null, person ? person.y : null)
+      }
+      for (const childId of group.childIds) {
+        const person = s.persons[childId]
+        values.push(person ? person.x : null, person ? person.y : null)
+      }
+      return values
+    }),
+  )
+
   const geometry = useMemo(() => {
     if (!group) return null
+    const ids = [...group.parentIds, ...group.childIds]
+    if (coords.length !== ids.length * 2) return null
     const rects = new Map<string, Rect>()
-    for (const p of Object.values(persons)) {
-      rects.set(p.id, rectFromPos(p.x, p.y))
+    for (let i = 0; i < ids.length; i++) {
+      const x = coords[i * 2]
+      const y = coords[i * 2 + 1]
+      if (x === null || y === null) return null
+      rects.set(ids[i], rectFromPos(x, y))
     }
     return familyGeometry(group, rects)
-  }, [group, persons])
+  }, [group, coords])
 
   if (!group || !geometry) return null
 

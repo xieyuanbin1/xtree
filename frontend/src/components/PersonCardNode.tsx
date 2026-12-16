@@ -22,14 +22,18 @@ export default function PersonCardNode({
   const selected = useGraphStore((s) => s.selectedPersonId === id)
   const { person } = data
   const { name, avatarUrl, gender, birthDate, deathDate, isDeceased } = person
+  const ageText = calcAgeText(birthDate, deathDate, isDeceased)
+  const label = `${name}，${GENDER_LABEL[gender]}，${ageText}${isDeceased ? '，已故' : ''}`
 
   return (
     <div
       className={`person-card ${isDeceased ? 'deceased' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      role="group"
+      aria-label={label}
     >
       <div className="person-avatar">
         {avatarUrl ? (
-          <img src={avatarUrl} alt={name} draggable={false} />
+          <img src={avatarUrl} alt="" draggable={false} />
         ) : (
           <DefaultAvatar />
         )}
@@ -38,7 +42,7 @@ export default function PersonCardNode({
         {name}
       </div>
       <div className="person-info">
-        {GENDER_LABEL[gender]} · {calcAgeText(birthDate, deathDate, isDeceased)}
+        {GENDER_LABEL[gender]} · {ageText}
       </div>
 
       <Handle
