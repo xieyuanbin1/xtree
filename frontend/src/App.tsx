@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Canvas from './components/Canvas'
+import DetailDrawer from './components/DetailDrawer'
 import Legend from './components/Legend'
 import PersonCreateDialog from './components/PersonCreateDialog'
 import Toolbar from './components/Toolbar'
@@ -43,6 +44,7 @@ export default function App() {
           </>
         )}
       </div>
+      <DetailDrawer />
       {creatingAt && (
         <PersonCreateDialog
           x={creatingAt.x}
