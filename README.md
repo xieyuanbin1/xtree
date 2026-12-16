@@ -70,7 +70,7 @@ cd backend
 go run ./cmd/server
 ```
 
-默认监听 `http://localhost:8080`，首次启动会自动创建数据库目录、数据库文件与上传目录。健康检查：
+默认监听 `http://localhost:8080`，首次启动会自动创建数据库目录与数据库文件；上传目录会在首次上传头像时自动创建。健康检查：
 
 ```bash
 curl http://localhost:8080/api/v1/health

@@ -302,6 +302,7 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
           maxZoom={4}
           fitView
           zoomOnDoubleClick={false}
+          deleteKeyCode={null}
           proOptions={{ hideAttribution: true }}
           onNodesChange={onNodesChange}
           onNodeDragStart={onNodeDragStart}
