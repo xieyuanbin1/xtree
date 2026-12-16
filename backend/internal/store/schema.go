@@ -1,0 +1,40 @@
+package store
+
+const schema = `
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS persons (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  avatar_url    TEXT,
+  gender        TEXT NOT NULL DEFAULT 'unknown' CHECK (gender IN ('male','female','unknown')),
+  birth_date    TEXT,
+  death_date    TEXT,
+  is_deceased   INTEGER NOT NULL DEFAULT 0,
+  address       TEXT,
+  occupation    TEXT,
+  pos_x         REAL NOT NULL DEFAULT 0,
+  pos_y         REAL NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS relationships (
+  id              TEXT PRIMARY KEY,
+  type            TEXT NOT NULL CHECK (type IN ('spouse','parent_child')),
+  from_person_id  TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+  to_person_id    TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+  is_divorced     INTEGER NOT NULL DEFAULT 0,
+  marriage_date   TEXT,
+  divorce_date    TEXT,
+  parent_type     TEXT CHECK (parent_type IN ('biological','adoptive')),
+  parent_role     TEXT CHECK (parent_role IN ('father','mother')),
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  CHECK (from_person_id <> to_person_id),
+  UNIQUE (type, from_person_id, to_person_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rel_from ON relationships(from_person_id);
+CREATE INDEX IF NOT EXISTS idx_rel_to   ON relationships(to_person_id);
+`

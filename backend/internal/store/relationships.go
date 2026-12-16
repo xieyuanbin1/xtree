@@ -1,0 +1,122 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"xtree/backend/internal/model"
+)
+
+const relationshipColumns = `id, type, from_person_id, to_person_id, is_divorced, marriage_date, divorce_date, parent_type, parent_role, created_at, updated_at`
+
+func scanRelationship(sc rowScanner) (*model.Relationship, error) {
+	var r model.Relationship
+	var isDivorced int
+	var marriageDate, divorceDate, parentType, parentRole sql.NullString
+	err := sc.Scan(
+		&r.ID, &r.Type, &r.FromPersonID, &r.ToPersonID, &isDivorced,
+		&marriageDate, &divorceDate, &parentType, &parentRole, &r.CreatedAt, &r.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	r.IsDivorced = isDivorced != 0
+	r.MarriageDate = ptr(marriageDate)
+	r.DivorceDate = ptr(divorceDate)
+	r.ParentType = ptr(parentType)
+	r.ParentRole = ptr(parentRole)
+	return &r, nil
+}
+
+func (s *Store) CreateRelationship(ctx context.Context, r *model.Relationship) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO relationships (`+relationshipColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		r.ID, r.Type, r.FromPersonID, r.ToPersonID, boolToInt(r.IsDivorced),
+		nullStr(r.MarriageDate), nullStr(r.DivorceDate), nullStr(r.ParentType), nullStr(r.ParentRole),
+		r.CreatedAt, r.UpdatedAt,
+	)
+	return err
+}
+
+func (s *Store) GetRelationship(ctx context.Context, id string) (*model.Relationship, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+relationshipColumns+` FROM relationships WHERE id = ?`, id)
+	r, err := scanRelationship(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (s *Store) ListRelationships(ctx context.Context) ([]model.Relationship, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+relationshipColumns+` FROM relationships ORDER BY created_at ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	rels := []model.Relationship{}
+	for rows.Next() {
+		r, err := scanRelationship(rows)
+		if err != nil {
+			return nil, err
+		}
+		rels = append(rels, *r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return rels, nil
+}
+
+func (s *Store) UpdateRelationship(ctx context.Context, r *model.Relationship) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE relationships SET is_divorced=?, marriage_date=?, divorce_date=?, parent_type=?, parent_role=?, updated_at=? WHERE id=?`,
+		boolToInt(r.IsDivorced), nullStr(r.MarriageDate), nullStr(r.DivorceDate),
+		nullStr(r.ParentType), nullStr(r.ParentRole), r.UpdatedAt, r.ID,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteRelationship(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM relationships WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) FindRelationshipBetweenPair(ctx context.Context, a, b string) (*model.Relationship, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+relationshipColumns+` FROM relationships WHERE (from_person_id=? AND to_person_id=?) OR (from_person_id=? AND to_person_id=?) LIMIT 1`,
+		a, b, b, a,
+	)
+	r, err := scanRelationship(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
