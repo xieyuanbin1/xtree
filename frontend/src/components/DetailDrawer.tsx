@@ -2,19 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useReactFlow } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
 import type { Gender, Person, Relationship } from '../types'
-import { calcAgeText } from '../utils/dates'
+import { calcAgeText, isValidPartialDate } from '../utils/dates'
+import { isCompleteValid } from '../utils/partialDate'
+import { validateAvatarFile } from '../utils/avatar'
 import DefaultAvatar from '../assets/defaultAvatar'
 import ConfirmDialog from './ConfirmDialog'
-import PartialDateInput, { isCompleteValid } from './PartialDateInput'
+import PartialDateInput from './PartialDateInput'
 import RelationshipDialog from './RelationshipDialog'
 
 type RelDialogState =
   | { mode: 'add'; fixedPersonId: string }
   | { mode: 'edit'; relationship: Relationship }
   | null
-
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024
-const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 const GENDER_LABEL: Record<Gender, string> = {
   male: '男',
@@ -27,11 +26,6 @@ const PARENT_ROLE_LABEL: Record<string, string> = {
   'biological:mother': '生母',
   'adoptive:father': '养父',
   'adoptive:mother': '养母',
-}
-
-function isAllowedAvatar(file: File): boolean {
-  if (file.type) return ALLOWED_AVATAR_TYPES.includes(file.type)
-  return /\.(jpe?g|png|webp)$/i.test(file.name)
 }
 
 function parentRoleLabel(rel: Relationship): string {
@@ -74,12 +68,26 @@ function displayValue(value: string | null): string {
 }
 
 export default function DetailDrawer() {
-  const { fitView } = useReactFlow()
   const drawerOpen = useGraphStore((s) => s.drawerOpen)
-  const selectedPersonId = useGraphStore((s) => s.selectedPersonId)
+  const selectedPerson = useGraphStore((s) =>
+    s.selectedPersonId ? s.persons[s.selectedPersonId] : undefined,
+  )
+
+  if (!drawerOpen || !selectedPerson) return null
+
+  // Remounting per person resets all transient edit state and naturally
+  // invalidates in-flight async work from the previous person.
+  return <DetailDrawerContent key={selectedPerson.id} person={selectedPerson} />
+}
+
+interface DetailDrawerContentProps {
+  person: Person
+}
+
+function DetailDrawerContent({ person }: DetailDrawerContentProps) {
+  const { fitView } = useReactFlow()
   const persons = useGraphStore((s) => s.persons)
   const relationships = useGraphStore((s) => s.relationships)
-  const selectedPerson = selectedPersonId ? persons[selectedPersonId] : undefined
 
   const selectPerson = useGraphStore((s) => s.selectPerson)
   const closeDrawer = useGraphStore((s) => s.closeDrawer)
@@ -101,60 +109,74 @@ export default function DetailDrawer() {
   const [relDeleting, setRelDeleting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  // Reset transient UI state whenever the selected person changes or the drawer closes.
-  useEffect(() => {
-    setEditing(false)
-    setForm(null)
-    setError(null)
-    setConfirmDelete(false)
-    setRelDialog(null)
-    setRelDeleteTarget(null)
-    setRelDeleting(false)
-    setUploading(false)
-    setSaving(false)
-    setDeleting(false)
-  }, [selectedPersonId, drawerOpen])
+  const personId = person.id
+  const sessionRef = useRef(0)
+  const savingRef = useRef(false)
+  const uploadingRef = useRef(false)
+  const deletingRef = useRef(false)
+  const relDeletingRef = useRef(false)
+
+  // Bump the token on unmount so stale async completions are ignored.
+  useEffect(
+    () => () => {
+      sessionRef.current += 1
+    },
+    [],
+  )
+
+  const beginRequest = () => {
+    sessionRef.current += 1
+    return sessionRef.current
+  }
+
+  const invalidateRequests = () => {
+    sessionRef.current += 1
+  }
+
+  const isCurrent = (token: number, targetPersonId: string) => {
+    if (token !== sessionRef.current) return false
+    const state = useGraphStore.getState()
+    return state.drawerOpen && state.selectedPersonId === targetPersonId
+  }
 
   const relList = useMemo(() => Object.values(relationships), [relationships])
 
-  const relatedCount = useMemo(() => {
-    if (!selectedPersonId) return 0
-    return relList.filter(
-      (r) => r.fromPersonId === selectedPersonId || r.toPersonId === selectedPersonId,
-    ).length
-  }, [relList, selectedPersonId])
+  const relatedCount = useMemo(
+    () =>
+      relList.filter(
+        (r) => r.fromPersonId === personId || r.toPersonId === personId,
+      ).length,
+    [relList, personId],
+  )
 
   const spouseRels = useMemo(() => {
-    if (!selectedPersonId) return []
     return relList
       .filter(
         (r) =>
           r.type === 'spouse' &&
-          (r.fromPersonId === selectedPersonId || r.toPersonId === selectedPersonId),
+          (r.fromPersonId === personId || r.toPersonId === personId),
       )
       .map((rel) => {
         const otherId =
-          rel.fromPersonId === selectedPersonId ? rel.toPersonId : rel.fromPersonId
+          rel.fromPersonId === personId ? rel.toPersonId : rel.fromPersonId
         return { rel, otherId, other: persons[otherId] }
       })
-  }, [relList, persons, selectedPersonId])
+  }, [relList, persons, personId])
 
   const parentRels = useMemo(() => {
-    if (!selectedPersonId) return []
     return relList
-      .filter((r) => r.type === 'parent_child' && r.toPersonId === selectedPersonId)
+      .filter((r) => r.type === 'parent_child' && r.toPersonId === personId)
       .map((rel) => ({
         rel,
         otherId: rel.fromPersonId,
         other: persons[rel.fromPersonId],
         label: parentRoleLabel(rel),
       }))
-  }, [relList, persons, selectedPersonId])
+  }, [relList, persons, personId])
 
   const childRels = useMemo(() => {
-    if (!selectedPersonId) return []
     return relList
-      .filter((r) => r.type === 'parent_child' && r.fromPersonId === selectedPersonId)
+      .filter((r) => r.type === 'parent_child' && r.fromPersonId === personId)
       .map((rel) => {
         const child = persons[rel.toPersonId]
         return {
@@ -164,7 +186,7 @@ export default function DetailDrawer() {
           label: childLabel(rel, child),
         }
       })
-  }, [relList, persons, selectedPersonId])
+  }, [relList, persons, personId])
 
   const focusPerson = useCallback(
     (otherId: string) => {
@@ -176,16 +198,25 @@ export default function DetailDrawer() {
   )
 
   const startEdit = () => {
-    if (!selectedPerson) return
-    setForm(formFromPerson(selectedPerson))
+    invalidateRequests()
+    setForm(formFromPerson(person))
     setEditing(true)
     setError(null)
+    setUploading(false)
+    setSaving(false)
+    uploadingRef.current = false
+    savingRef.current = false
   }
 
   const cancelEdit = () => {
+    invalidateRequests()
     setEditing(false)
     setForm(null)
     setError(null)
+    setUploading(false)
+    setSaving(false)
+    uploadingRef.current = false
+    savingRef.current = false
   }
 
   const patchForm = (patch: Partial<EditForm>) => {
@@ -193,30 +224,35 @@ export default function DetailDrawer() {
   }
 
   const handleFile = async (file: File | undefined) => {
-    if (!file) return
-    if (file.size > MAX_AVATAR_BYTES) {
-      setError('头像大小不能超过 2MB')
+    if (!file || uploadingRef.current || savingRef.current) return
+    const validation = validateAvatarFile(file)
+    if (!validation.ok) {
+      setError(validation.message)
       return
     }
-    if (!isAllowedAvatar(file)) {
-      setError('仅支持 JPG/PNG/WebP 格式')
-      return
-    }
+    const targetPersonId = personId
+    const token = beginRequest()
     setError(null)
+    uploadingRef.current = true
     setUploading(true)
     try {
       const url = await uploadAvatar(file)
+      if (!isCurrent(token, targetPersonId)) return
       patchForm({ avatarUrl: url })
     } catch (err) {
+      if (!isCurrent(token, targetPersonId)) return
       setError(err instanceof Error ? err.message : '头像上传失败')
     } finally {
-      setUploading(false)
+      if (isCurrent(token, targetPersonId)) {
+        uploadingRef.current = false
+        setUploading(false)
+      }
     }
   }
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault()
-    if (!selectedPerson || !form) return
+    if (savingRef.current || !form) return
     const name = form.name.trim()
     if (!name) {
       setError('请输入姓名')
@@ -230,16 +266,19 @@ export default function DetailDrawer() {
       setError('死亡日期格式不正确')
       return
     }
-    if (uploading) {
+    if (uploadingRef.current || uploading) {
       setError('头像上传中，请稍候')
       return
     }
-    const isDeceased = form.isDeceased || form.deathDate !== ''
+    const targetPersonId = personId
+    const token = beginRequest()
+    const isDeceased = form.isDeceased || isValidPartialDate(form.deathDate)
     const deathDate = isDeceased ? form.deathDate : ''
+    savingRef.current = true
     setSaving(true)
     setError(null)
     try {
-      await updatePerson(selectedPerson.id, {
+      await updatePerson(targetPersonId, {
         name,
         avatarUrl: form.avatarUrl,
         gender: form.gender,
@@ -248,45 +287,65 @@ export default function DetailDrawer() {
         isDeceased,
         address: form.address,
         occupation: form.occupation,
-        x: selectedPerson.x,
-        y: selectedPerson.y,
+        x: person.x,
+        y: person.y,
       })
+      if (!isCurrent(token, targetPersonId)) return
       setEditing(false)
       setForm(null)
       showToast('已保存')
     } catch (err) {
+      if (!isCurrent(token, targetPersonId)) return
       setError(err instanceof Error ? err.message : '保存失败')
     } finally {
-      setSaving(false)
+      if (isCurrent(token, targetPersonId)) {
+        savingRef.current = false
+        setSaving(false)
+      }
     }
   }
 
   const handleDeletePerson = async () => {
-    if (!selectedPerson) return
+    if (deletingRef.current) return
+    const targetPersonId = personId
+    const token = beginRequest()
+    deletingRef.current = true
     setDeleting(true)
     try {
-      await deletePerson(selectedPerson.id)
+      await deletePerson(targetPersonId)
+      if (token !== sessionRef.current) return
       setConfirmDelete(false)
       setDeleting(false)
-      closeDrawer()
+      deletingRef.current = false
     } catch (err) {
+      if (token !== sessionRef.current) return
       setDeleting(false)
       setConfirmDelete(false)
+      deletingRef.current = false
       showToast(err instanceof Error ? err.message : '删除失败')
     }
   }
 
   const handleDeleteRelationship = async () => {
-    if (!relDeleteTarget) return
+    if (!relDeleteTarget || relDeletingRef.current) return
+    const targetRelId = relDeleteTarget.id
+    const targetPersonId = personId
+    const token = beginRequest()
+    relDeletingRef.current = true
     setRelDeleting(true)
     try {
-      await deleteRelationship(relDeleteTarget.id)
+      await deleteRelationship(targetRelId)
+      if (!isCurrent(token, targetPersonId)) return
       setRelDeleteTarget(null)
     } catch (err) {
+      if (!isCurrent(token, targetPersonId)) return
       showToast(err instanceof Error ? err.message : '删除关系失败')
     } finally {
-      setRelDeleting(false)
-      setRelDeleteTarget(null)
+      if (token === sessionRef.current) {
+        relDeletingRef.current = false
+        setRelDeleting(false)
+        setRelDeleteTarget(null)
+      }
     }
   }
 
@@ -296,21 +355,16 @@ export default function DetailDrawer() {
     return `确定解除 ${parentRoleLabel(rel)} 与 ${childName} 的亲子关系？`
   }
 
-  if (!drawerOpen || !selectedPerson) return null
-
-  const deceased = editing && form ? form.isDeceased || form.deathDate !== '' : selectedPerson.isDeceased
-  const ageText = calcAgeText(
-    selectedPerson.birthDate,
-    selectedPerson.deathDate,
-    selectedPerson.isDeceased,
-  )
+  const deathDateValid = editing && form ? isValidPartialDate(form.deathDate) : false
+  const deceased = editing && form ? form.isDeceased || deathDateValid : person.isDeceased
+  const ageText = calcAgeText(person.birthDate, person.deathDate, person.isDeceased)
 
   return (
     <aside className="drawer" role="complementary" aria-label="人物详情">
       <div className="drawer-header">
         <div className="drawer-title">
-          <h2 title={selectedPerson.name}>{selectedPerson.name}</h2>
-          {selectedPerson.isDeceased && <span className="badge-deceased">已故</span>}
+          <h2 title={person.name}>{person.name}</h2>
+          {person.isDeceased && <span className="badge-deceased">已故</span>}
         </div>
         <button
           type="button"
@@ -339,6 +393,7 @@ export default function DetailDrawer() {
                     ref={fileInputRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
+                    tabIndex={-1}
                     className="visually-hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0]
@@ -349,7 +404,7 @@ export default function DetailDrawer() {
                   <button
                     type="button"
                     className="btn"
-                    disabled={uploading}
+                    disabled={uploading || saving}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {uploading ? '上传中…' : form.avatarUrl ? '更换头像' : '选择图片'}
@@ -358,7 +413,7 @@ export default function DetailDrawer() {
                     <button
                       type="button"
                       className="btn"
-                      disabled={uploading}
+                      disabled={uploading || saving}
                       onClick={() => patchForm({ avatarUrl: '' })}
                     >
                       移除头像
@@ -404,7 +459,7 @@ export default function DetailDrawer() {
               onChange={(value) => {
                 patchForm({
                   deathDate: value,
-                  ...(value !== '' ? { isDeceased: true } : {}),
+                  ...(isValidPartialDate(value) ? { isDeceased: true } : {}),
                 })
               }}
             />
@@ -412,7 +467,7 @@ export default function DetailDrawer() {
               <input
                 type="checkbox"
                 checked={deceased}
-                disabled={form.deathDate !== ''}
+                disabled={deathDateValid}
                 onChange={(e) => {
                   if (e.target.checked) {
                     patchForm({ isDeceased: true })
@@ -422,7 +477,7 @@ export default function DetailDrawer() {
                 }}
               />
               <span>已故</span>
-              {form.deathDate !== '' && (
+              {deathDateValid && (
                 <span className="form-hint">已填写死亡日期，自动标记为已故</span>
               )}
             </label>
@@ -472,28 +527,28 @@ export default function DetailDrawer() {
           <>
             <div className="detail-profile">
               <div className="detail-avatar">
-                {selectedPerson.avatarUrl ? (
-                  <img src={selectedPerson.avatarUrl} alt={selectedPerson.name} />
+                {person.avatarUrl ? (
+                  <img src={person.avatarUrl} alt={person.name} />
                 ) : (
                   <DefaultAvatar />
                 )}
               </div>
-              <div className="detail-name">{selectedPerson.name}</div>
-              <div className="detail-sub">{GENDER_LABEL[selectedPerson.gender]} · {ageText}</div>
+              <div className="detail-name">{person.name}</div>
+              <div className="detail-sub">{GENDER_LABEL[person.gender]} · {ageText}</div>
             </div>
 
             <dl className="detail-fields">
               <div className="detail-row">
                 <dt>性别</dt>
-                <dd>{GENDER_LABEL[selectedPerson.gender]}</dd>
+                <dd>{GENDER_LABEL[person.gender]}</dd>
               </div>
               <div className="detail-row">
                 <dt>出生日期</dt>
-                <dd>{displayValue(selectedPerson.birthDate)}</dd>
+                <dd>{displayValue(person.birthDate)}</dd>
               </div>
               <div className="detail-row">
                 <dt>死亡日期</dt>
-                <dd>{displayValue(selectedPerson.deathDate)}</dd>
+                <dd>{displayValue(person.deathDate)}</dd>
               </div>
               <div className="detail-row">
                 <dt>年龄/享年</dt>
@@ -501,15 +556,15 @@ export default function DetailDrawer() {
               </div>
               <div className="detail-row">
                 <dt>状态</dt>
-                <dd>{selectedPerson.isDeceased ? '已故' : '在世'}</dd>
+                <dd>{person.isDeceased ? '已故' : '在世'}</dd>
               </div>
               <div className="detail-row">
                 <dt>家庭住址</dt>
-                <dd>{displayValue(selectedPerson.address)}</dd>
+                <dd>{displayValue(person.address)}</dd>
               </div>
               <div className="detail-row">
                 <dt>工作</dt>
-                <dd>{displayValue(selectedPerson.occupation)}</dd>
+                <dd>{displayValue(person.occupation)}</dd>
               </div>
             </dl>
 
@@ -520,7 +575,7 @@ export default function DetailDrawer() {
                   type="button"
                   className="btn btn-sm"
                   onClick={() =>
-                    setRelDialog({ mode: 'add', fixedPersonId: selectedPerson.id })
+                    setRelDialog({ mode: 'add', fixedPersonId: person.id })
                   }
                 >
                   添加关系
@@ -675,9 +730,10 @@ export default function DetailDrawer() {
       {confirmDelete && (
         <ConfirmDialog
           title="删除人物"
-          message={`确定删除「${selectedPerson.name}」吗？\n将同时删除 ${relatedCount} 条相关关系，是否继续？`}
+          message={`确定删除「${person.name}」吗？\n将同时删除 ${relatedCount} 条相关关系，是否继续？`}
           confirmText={deleting ? '删除中…' : '确认'}
           danger
+          disabled={deleting}
           onCancel={() => {
             if (!deleting) setConfirmDelete(false)
           }}
@@ -693,6 +749,7 @@ export default function DetailDrawer() {
           message={relDeleteMessage(relDeleteTarget)}
           confirmText={relDeleting ? '删除中…' : '确认'}
           danger
+          disabled={relDeleting}
           onCancel={() => {
             if (!relDeleting) setRelDeleteTarget(null)
           }}

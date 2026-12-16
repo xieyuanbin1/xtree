@@ -117,6 +117,7 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   const showToast = useGraphStore((s) => s.showToast)
 
   const dragOriginsRef = useRef<Record<string, { x: number; y: number }>>({})
+  const deletingRelRef = useRef(false)
   const [pendingDeleteRelId, setPendingDeleteRelId] = useState<string | null>(null)
   const [deletingRel, setDeletingRel] = useState(false)
 
@@ -234,8 +235,9 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   )
 
   const handleDeleteSpouseRel = useCallback(async () => {
-    if (!pendingDeleteRelId) return
+    if (!pendingDeleteRelId || deletingRelRef.current) return
     const id = pendingDeleteRelId
+    deletingRelRef.current = true
     setDeletingRel(true)
     try {
       await deleteRelationship(id)
@@ -244,6 +246,7 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
       setPendingDeleteRelId(null)
       showToast(err instanceof Error ? err.message : '删除连线失败')
     } finally {
+      deletingRelRef.current = false
       setDeletingRel(false)
     }
   }, [deleteRelationship, pendingDeleteRelId, showToast])
@@ -330,6 +333,7 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
           message="确定解除该配偶关系？"
           confirmText={deletingRel ? '删除中…' : '确认'}
           danger
+          disabled={deletingRel}
           onCancel={() => {
             if (!deletingRel) setPendingDeleteRelId(null)
           }}

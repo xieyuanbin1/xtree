@@ -595,6 +595,10 @@ button {
   width: 46px;
 }
 
+.partial-date-warning {
+  color: #b42318;
+}
+
 /* Avatar editor */
 .avatar-editor {
   display: flex;
@@ -840,8 +844,8 @@ button {
 .relation-tag {
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fee2e2;
-  color: #b42318;
+  background: #dcfce7;
+  color: #166534;
   font-size: 11px;
 }
 

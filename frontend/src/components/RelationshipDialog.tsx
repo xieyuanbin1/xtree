@@ -1,14 +1,14 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useGraphStore } from '../store/useGraphStore'
 import type {
-  Gender,
   ParentRole,
   ParentType,
   Relationship,
   RelationshipInput,
 } from '../types'
-import { comparePartialDates } from '../utils/dates'
-import PartialDateInput, { isCompleteValid } from './PartialDateInput'
+import { roleForGender, validateSpouseDates } from '../utils/relationship'
+import PartialDateInput from './PartialDateInput'
+import Modal from './Modal'
 
 type RelKind = 'spouse' | 'divorced' | 'parent_child'
 type Direction = 'a-parent' | 'b-parent'
@@ -17,25 +17,6 @@ type Props =
   | { mode: 'create'; personAId: string; personBId: string; onClose: () => void }
   | { mode: 'create'; fixedPersonId: string; allowPickTarget: true; onClose: () => void }
   | { mode: 'edit'; relationship: Relationship; onClose: () => void }
-
-function roleForGender(gender: Gender | undefined): ParentRole | '' {
-  if (gender === 'male') return 'father'
-  if (gender === 'female') return 'mother'
-  return ''
-}
-
-function validateSpouseDates(
-  marriageDate: string,
-  divorceDate: string,
-  divorced: boolean,
-): string | null {
-  if (!isCompleteValid(marriageDate)) return '结婚日期格式不正确'
-  if (divorced && !isCompleteValid(divorceDate)) return '离婚日期格式不正确'
-  if (divorced && marriageDate && divorceDate && comparePartialDates(divorceDate, marriageDate) < 0) {
-    return '离婚日期不能早于结婚日期'
-  }
-  return null
-}
 
 export default function RelationshipDialog(props: Props) {
   const persons = useGraphStore((s) => s.persons)
@@ -68,6 +49,7 @@ export default function RelationshipDialog(props: Props) {
   })
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
 
   let aId = ''
   let bId = ''
@@ -99,7 +81,13 @@ export default function RelationshipDialog(props: Props) {
   const handleKind = (next: RelKind) => {
     setKind(next)
     setError(null)
-    if (next === 'spouse') setDivorceDate('')
+    if (next === 'spouse') {
+      setDivorceDate('')
+    } else if (next === 'parent_child') {
+      // Clear spouse dates so stale/invalid hidden values cannot survive a kind switch.
+      setMarriageDate('')
+      setDivorceDate('')
+    }
   }
 
   const handleDirection = (next: Direction) => {
@@ -110,7 +98,12 @@ export default function RelationshipDialog(props: Props) {
 
   const handleTargetChange = (nextTarget: string) => {
     setTargetId(nextTarget)
+    setKind('spouse')
+    setMarriageDate('')
+    setDivorceDate('')
+    setIsDivorced(false)
     setDirection('a-parent')
+    setParentType('biological')
     const fixedPerson = fixedPersonId ? persons[fixedPersonId] : undefined
     setParentRole(roleForGender(fixedPerson?.gender))
     setError(null)
@@ -118,6 +111,7 @@ export default function RelationshipDialog(props: Props) {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (submittingRef.current) return
     setError(null)
 
     let input: RelationshipInput | null = null
@@ -178,6 +172,7 @@ export default function RelationshipDialog(props: Props) {
       }
     }
 
+    submittingRef.current = true
     setSubmitting(true)
     try {
       if (input) {
@@ -206,6 +201,8 @@ export default function RelationshipDialog(props: Props) {
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败')
       setSubmitting(false)
+    } finally {
+      submittingRef.current = false
     }
   }
 
@@ -317,133 +314,128 @@ export default function RelationshipDialog(props: Props) {
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) props.onClose()
-      }}
+    <Modal
+      title={title}
+      onClose={props.onClose}
+      closeDisabled={submitting}
+      className="relationship-dialog"
     >
-      <div className="modal relationship-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-header">
-          <h3>{title}</h3>
-        </div>
-        <form onSubmit={(e) => void handleSubmit(e)}>
-          <div className="modal-body">
-            {isPick ? (
+      <form onSubmit={(e) => void handleSubmit(e)}>
+        <div className="modal-body">
+          {isPick ? (
+            <div className="form-field">
+              <label className="form-label" htmlFor="relationship-target">
+                关联人物
+              </label>
+              <select
+                id="relationship-target"
+                value={targetId}
+                onChange={(e) => handleTargetChange(e.target.value)}
+              >
+                <option value="">请选择人物</option>
+                {otherPersons.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              {otherPersons.length === 0 && (
+                <span className="form-hint">暂无可关联的其他人物</span>
+              )}
+            </div>
+          ) : (
+            <div className="rel-pair">
+              <span className="rel-person">{personA?.name ?? '未知人物'}</span>
+              <span className="rel-pair-arrow">{editRel?.type === 'parent_child' ? '→' : '↔'}</span>
+              <span className="rel-person">{personB?.name ?? '未知人物'}</span>
+            </div>
+          )}
+
+          {awaitingTarget ? (
+            <div className="form-hint">请选择目标人物后设置关系类型与详细属性。</div>
+          ) : props.mode === 'edit' ? (
+            <>
+              {editRel?.type === 'spouse' ? (
+                <>
+                  <label className="checkbox-field">
+                    <input
+                      type="checkbox"
+                      checked={isDivorced}
+                      onChange={(e) => {
+                        setIsDivorced(e.target.checked)
+                        if (!e.target.checked) setDivorceDate('')
+                      }}
+                    />
+                    <span>已离异</span>
+                  </label>
+                  {spouseFields}
+                </>
+              ) : (
+                parentFields
+              )}
+            </>
+          ) : (
+            <>
               <div className="form-field">
-                <label className="form-label" htmlFor="relationship-target">
-                  关联人物
-                </label>
-                <select
-                  id="relationship-target"
-                  value={targetId}
-                  onChange={(e) => handleTargetChange(e.target.value)}
-                >
-                  <option value="">请选择人物</option>
-                  {otherPersons.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                {otherPersons.length === 0 && (
-                  <span className="form-hint">暂无可关联的其他人物</span>
-                )}
-              </div>
-            ) : (
-              <div className="rel-pair">
-                <span className="rel-person">{personA?.name ?? '未知人物'}</span>
-                <span className="rel-pair-arrow">{editRel?.type === 'parent_child' ? '→' : '↔'}</span>
-                <span className="rel-person">{personB?.name ?? '未知人物'}</span>
-              </div>
-            )}
-
-            {awaitingTarget ? (
-              <div className="form-hint">请选择目标人物后设置关系类型与详细属性。</div>
-            ) : props.mode === 'edit' ? (
-              <>
-                {editRel?.type === 'spouse' ? (
-                  <>
-                    <label className="checkbox-field">
-                      <input
-                        type="checkbox"
-                        checked={isDivorced}
-                        onChange={(e) => {
-                          setIsDivorced(e.target.checked)
-                          if (!e.target.checked) setDivorceDate('')
-                        }}
-                      />
-                      <span>已离异</span>
-                    </label>
-                    {spouseFields}
-                  </>
-                ) : (
-                  parentFields
-                )}
-              </>
-            ) : (
-              <>
-                <div className="form-field">
-                  <span className="form-label">关系类型</span>
-                  <div className="radio-group">
-                    <label className="radio-option">
-                      <input
-                        type="radio"
-                        name="relationship-kind"
-                        checked={kind === 'spouse'}
-                        onChange={() => handleKind('spouse')}
-                      />
-                      <span>配偶</span>
-                    </label>
-                    <label className="radio-option">
-                      <input
-                        type="radio"
-                        name="relationship-kind"
-                        checked={kind === 'divorced'}
-                        onChange={() => handleKind('divorced')}
-                      />
-                      <span>离异配偶</span>
-                    </label>
-                    <label className="radio-option">
-                      <input
-                        type="radio"
-                        name="relationship-kind"
-                        checked={kind === 'parent_child'}
-                        onChange={() => handleKind('parent_child')}
-                      />
-                      <span>父母子女</span>
-                    </label>
-                  </div>
+                <span className="form-label">关系类型</span>
+                <div className="radio-group">
+                  <label className="radio-option">
+                    <input
+                      type="radio"
+                      name="relationship-kind"
+                      checked={kind === 'spouse'}
+                      onChange={() => handleKind('spouse')}
+                    />
+                    <span>配偶</span>
+                  </label>
+                  <label className="radio-option">
+                    <input
+                      type="radio"
+                      name="relationship-kind"
+                      checked={kind === 'divorced'}
+                      onChange={() => handleKind('divorced')}
+                    />
+                    <span>离异配偶</span>
+                  </label>
+                  <label className="radio-option">
+                    <input
+                      type="radio"
+                      name="relationship-kind"
+                      checked={kind === 'parent_child'}
+                      onChange={() => handleKind('parent_child')}
+                    />
+                    <span>父母子女</span>
+                  </label>
                 </div>
-                {kind === 'parent_child' ? parentFields : spouseFields}
-              </>
-            )}
-
-            {error && (
-              <div className="form-error" role="alert">
-                {error}
               </div>
-            )}
-          </div>
-          <div className="modal-footer">
-            <button
-              type="button"
-              className="btn"
-              onClick={props.onClose}
-              disabled={submitting}
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={submitting || awaitingTarget}
-            >
-              {submitting ? '提交中…' : props.mode === 'edit' ? '保存' : '创建'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+              {kind === 'parent_child' ? parentFields : spouseFields}
+            </>
+          )}
+
+          {error && (
+            <div className="form-error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button
+            type="button"
+            className="btn"
+            onClick={props.onClose}
+            disabled={submitting}
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={submitting || awaitingTarget}
+          >
+            {submitting ? '提交中…' : props.mode === 'edit' ? '保存' : '创建'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }

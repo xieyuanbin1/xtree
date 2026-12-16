@@ -1,8 +1,11 @@
+import Modal from './Modal'
+
 interface Props {
   title: string
   message: string
   confirmText?: string
   danger?: boolean
+  disabled?: boolean
   onConfirm: () => void
   onCancel: () => void
 }
@@ -12,36 +15,43 @@ export default function ConfirmDialog({
   message,
   confirmText = '确认',
   danger = false,
+  disabled = false,
   onConfirm,
   onCancel,
 }: Props) {
   return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onCancel()
-      }}
+    <Modal
+      title={title}
+      onClose={onCancel}
+      closeDisabled={disabled}
+      className="confirm-dialog"
     >
-      <div className="modal confirm-dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-header">
-          <h3>{title}</h3>
-        </div>
-        <div className="modal-body">
-          <p className="confirm-message">{message}</p>
-        </div>
-        <div className="modal-footer">
-          <button type="button" className="btn" onClick={onCancel}>
-            取消
-          </button>
-          <button
-            type="button"
-            className={`btn ${danger ? 'danger' : 'primary'}`}
-            onClick={onConfirm}
-          >
-            {confirmText}
-          </button>
-        </div>
+      <div className="modal-body">
+        <p className="confirm-message">{message}</p>
       </div>
-    </div>
+      <div className="modal-footer">
+        <button
+          type="button"
+          className="btn"
+          data-modal-autofocus
+          disabled={disabled}
+          onClick={() => {
+            if (!disabled) onCancel()
+          }}
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          className={`btn ${danger ? 'danger' : 'primary'}`}
+          disabled={disabled}
+          onClick={() => {
+            if (!disabled) onConfirm()
+          }}
+        >
+          {confirmText}
+        </button>
+      </div>
+    </Modal>
   )
 }

@@ -1,39 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { isValidPartialDate, parsePartialDate } from '../utils/dates'
-
-export type DatePrecision = 'none' | 'year' | 'month' | 'day'
-
-export function isCompleteValid(value: string): boolean {
-  return value === '' || isValidPartialDate(value)
-}
-
-function precisionOf(value: string): DatePrecision {
-  if (!value) return 'none'
-  if (value.length === 4) return 'year'
-  if (value.length === 7) return 'month'
-  if (value.length === 10) return 'day'
-  return 'none'
-}
-
-function pad2(value: string): string {
-  return value.padStart(2, '0')
-}
-
-function assemble(
-  precision: DatePrecision,
-  year: string,
-  month: string,
-  day: string,
-): string {
-  if (precision === 'none') return ''
-  if (!year) return ''
-  if (precision === 'year') return year
-  if (!month) return year
-  const ym = `${year}-${pad2(month)}`
-  if (precision === 'month') return ym
-  if (!day) return ym
-  return `${ym}-${pad2(day)}`
-}
+import { useState } from 'react'
+import { isValidPartialDate } from '../utils/dates'
+import {
+  assemble,
+  fieldsFromValue,
+  type DatePrecision,
+  type PartialDateFields,
+} from '../utils/partialDate'
 
 interface Props {
   value: string
@@ -41,73 +13,77 @@ interface Props {
   label?: string
 }
 
+interface InputState {
+  fields: PartialDateFields
+  sourceValue: string
+}
+
 export default function PartialDateInput({ value, onChange, label }: Props) {
-  const [precision, setPrecision] = useState<DatePrecision>(() => precisionOf(value))
-  const [year, setYear] = useState('')
-  const [month, setMonth] = useState('')
-  const [day, setDay] = useState('')
-  const lastEmittedRef = useRef<string | null>(null)
+  // Lazy initialization ensures the first paint already shows an existing date.
+  const [state, setState] = useState<InputState>(() => ({
+    fields: fieldsFromValue(value),
+    sourceValue: value,
+  }))
 
-  // Sync local fields when the external value changes (e.g. switching edit target).
-  useEffect(() => {
-    if (value === lastEmittedRef.current) {
-      lastEmittedRef.current = null
-      return
-    }
-    lastEmittedRef.current = null
-    const parsed = parsePartialDate(value)
-    if (!parsed) {
-      setPrecision(precisionOf(value))
-      setYear(value.replace(/\D/g, '').slice(0, 4))
-      setMonth('')
-      setDay('')
-      return
-    }
-    setPrecision(parsed.precision)
-    setYear(String(parsed.year).padStart(4, '0'))
-    setMonth(parsed.month ? pad2(String(parsed.month)) : '')
-    setDay(parsed.day ? pad2(String(parsed.day)) : '')
-  }, [value])
+  // Sync external value changes during render. When the parent echoes back a
+  // value we emitted, keep the local draft so in-progress partial input (e.g.
+  // typing "1990" one digit at a time) is not reset mid-edit.
+  if (value !== state.sourceValue) {
+    setState({ fields: fieldsFromValue(value), sourceValue: value })
+  }
 
-  const emit = (next: string) => {
-    lastEmittedRef.current = next === value ? null : next
-    onChange(next)
+  const { fields } = state
+  const { precision, year, month, day } = fields
+
+  const apply = (nextFields: PartialDateFields, nextValue: string) => {
+    setState({ fields: nextFields, sourceValue: nextValue })
+    onChange(nextValue)
   }
 
   const handlePrecision = (next: DatePrecision) => {
-    setPrecision(next)
     if (next === 'none') {
-      setYear('')
-      setMonth('')
-      setDay('')
-      emit('')
+      apply({ precision: 'none', year: '', month: '', day: '' }, '')
       return
     }
-    emit(assemble(next, year, month, day))
+    const nextFields = { ...fields, precision: next }
+    apply(
+      nextFields,
+      assemble(next, nextFields.year, nextFields.month, nextFields.day),
+    )
   }
 
   const handleYear = (raw: string) => {
-    const next = raw.replace(/\D/g, '').slice(0, 4)
-    setYear(next)
-    emit(assemble(precision, next, month, day))
+    const nextYear = raw.replace(/\D/g, '').slice(0, 4)
+    const nextFields = { ...fields, year: nextYear }
+    apply(
+      nextFields,
+      assemble(nextFields.precision, nextYear, nextFields.month, nextFields.day),
+    )
   }
 
   const handleMonth = (raw: string) => {
-    const next = raw.replace(/\D/g, '').slice(0, 2)
-    setMonth(next)
-    emit(assemble(precision, year, next, day))
+    const nextMonth = raw.replace(/\D/g, '').slice(0, 2)
+    const nextFields = { ...fields, month: nextMonth }
+    apply(
+      nextFields,
+      assemble(nextFields.precision, nextFields.year, nextMonth, nextFields.day),
+    )
   }
 
   const handleDay = (raw: string) => {
-    const next = raw.replace(/\D/g, '').slice(0, 2)
-    setDay(next)
-    emit(assemble(precision, year, month, next))
+    const nextDay = raw.replace(/\D/g, '').slice(0, 2)
+    const nextFields = { ...fields, day: nextDay }
+    apply(
+      nextFields,
+      assemble(nextFields.precision, nextFields.year, nextFields.month, nextDay),
+    )
   }
 
   const groupLabel = label ?? '日期'
   const showYear = precision !== 'none'
   const showMonth = precision === 'month' || precision === 'day'
   const showDay = precision === 'day'
+  const invalid = value !== '' && !isValidPartialDate(value)
 
   return (
     <div className="form-field partial-date-field">
@@ -127,6 +103,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part year"
             aria-label={`${groupLabel}年份`}
+            aria-invalid={invalid || undefined}
             placeholder="年"
             inputMode="numeric"
             maxLength={4}
@@ -138,6 +115,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part month"
             aria-label={`${groupLabel}月份`}
+            aria-invalid={invalid || undefined}
             placeholder="月"
             inputMode="numeric"
             maxLength={2}
@@ -149,6 +127,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part day"
             aria-label={`${groupLabel}日`}
+            aria-invalid={invalid || undefined}
             placeholder="日"
             inputMode="numeric"
             maxLength={2}
@@ -157,6 +136,11 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           />
         )}
       </div>
+      {invalid && (
+        <span className="form-hint partial-date-warning" role="alert">
+          日期格式不完整或无效，请补全或重新选择
+        </span>
+      )}
     </div>
   )
 }
