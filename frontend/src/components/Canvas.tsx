@@ -11,14 +11,18 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
+import { buildFamilyGroups } from '../utils/family'
 import PersonCardNode, { type PersonNode } from './PersonCardNode'
+import SpouseEdge from './edges/SpouseEdge'
+import FamilyEdge from './edges/FamilyEdge'
 import EmptyState from './EmptyState'
 
 const nodeTypes = { person: PersonCardNode }
-const EMPTY_EDGES: Edge[] = []
+const edgeTypes = { spouse: SpouseEdge, family: FamilyEdge }
 
 export default function Canvas() {
   const persons = useGraphStore((s) => s.persons)
+  const relationships = useGraphStore((s) => s.relationships)
   const loading = useGraphStore((s) => s.loading)
   const movePersonLocal = useGraphStore((s) => s.movePersonLocal)
   const savePersonPosition = useGraphStore((s) => s.savePersonPosition)
@@ -39,6 +43,38 @@ export default function Canvas() {
       })),
     [persons],
   )
+
+  const edges = useMemo<Edge[]>(() => {
+    const list: Edge[] = []
+    for (const r of Object.values(relationships)) {
+      if (r.type === 'spouse') {
+        list.push({
+          id: `spouse:${r.id}`,
+          source: r.fromPersonId,
+          target: r.toPersonId,
+          sourceHandle: 'center-src',
+          targetHandle: 'center-tgt',
+          type: 'spouse',
+          data: { relationshipId: r.id, isDivorced: r.isDivorced },
+          selectable: true,
+        })
+      }
+    }
+    for (const g of buildFamilyGroups(Object.values(relationships))) {
+      if (!persons[g.parentIds[0]] || !persons[g.childIds[0]]) continue
+      list.push({
+        id: `family:${g.key}`,
+        source: g.parentIds[0],
+        target: g.childIds[0],
+        sourceHandle: 'center-src',
+        targetHandle: 'center-tgt',
+        type: 'family',
+        data: { ...g },
+        selectable: true,
+      })
+    }
+    return list
+  }, [relationships, persons])
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset) => {
@@ -90,8 +126,9 @@ export default function Canvas() {
     <>
       <ReactFlow
         nodes={nodes}
-        edges={EMPTY_EDGES}
+        edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
         minZoom={0.1}
         maxZoom={4}
