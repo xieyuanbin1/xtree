@@ -13,7 +13,7 @@ func (h *handlers) createRelationship(c *gin.Context) {
 		fail(c, apperr.BadRequest("请求参数格式错误"))
 		return
 	}
-	r, err := h.svc.CreateRelationship(c.Request.Context(), in)
+	r, err := h.svc.CreateRelationship(c.Request.Context(), c.Param("canvasId"), in)
 	if err != nil {
 		fail(c, err)
 		return
@@ -27,7 +27,7 @@ func (h *handlers) updateRelationship(c *gin.Context) {
 		fail(c, apperr.BadRequest("请求参数格式错误"))
 		return
 	}
-	r, err := h.svc.UpdateRelationship(c.Request.Context(), c.Param("id"), in)
+	r, err := h.svc.UpdateRelationship(c.Request.Context(), c.Param("canvasId"), c.Param("id"), in)
 	if err != nil {
 		fail(c, err)
 		return
@@ -37,7 +37,7 @@ func (h *handlers) updateRelationship(c *gin.Context) {
 
 func (h *handlers) deleteRelationship(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.svc.DeleteRelationship(c.Request.Context(), id); err != nil {
+	if err := h.svc.DeleteRelationship(c.Request.Context(), c.Param("canvasId"), id); err != nil {
 		fail(c, err)
 		return
 	}
@@ -45,7 +45,7 @@ func (h *handlers) deleteRelationship(c *gin.Context) {
 }
 
 func (h *handlers) listRelationships(c *gin.Context) {
-	rels, err := h.svc.ListRelationships(c.Request.Context())
+	rels, err := h.svc.ListRelationships(c.Request.Context(), c.Param("canvasId"))
 	if err != nil {
 		fail(c, err)
 		return

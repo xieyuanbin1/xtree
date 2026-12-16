@@ -43,6 +43,12 @@ func newTestServer(t *testing.T) *testServer {
 
 func (ts *testServer) doJSON(method, path string, body any) (int, int, json.RawMessage) {
 	ts.t.Helper()
+	status, env := ts.doEnvelope(method, path, body)
+	return status, env.Code, env.Data
+}
+
+func (ts *testServer) doEnvelope(method, path string, body any) (int, apiEnvelope) {
+	ts.t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -71,11 +77,57 @@ func (ts *testServer) doJSON(method, path string, body any) (int, int, json.RawM
 	if err := json.Unmarshal(raw, &env); err != nil {
 		ts.t.Fatalf("decode response %q: %v", raw, err)
 	}
-	return resp.StatusCode, env.Code, env.Data
+	return resp.StatusCode, env
+}
+
+func (ts *testServer) doRaw(method, path, body string) (int, apiEnvelope) {
+	ts.t.Helper()
+	req, err := http.NewRequest(method, ts.server.URL+path, strings.NewReader(body))
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := ts.client.Do(req)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	var env apiEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		ts.t.Fatalf("decode response %q: %v", raw, err)
+	}
+	return resp.StatusCode, env
+}
+
+func (ts *testServer) doStatus(method, path string) int {
+	ts.t.Helper()
+	req, err := http.NewRequest(method, ts.server.URL+path, nil)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	resp, err := ts.client.Do(req)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode
+}
+
+type canvasResp struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 type personResp struct {
 	ID         string  `json:"id"`
+	CanvasID   string  `json:"canvasId"`
 	Name       string  `json:"name"`
 	Gender     string  `json:"gender"`
 	BirthDate  *string `json:"birthDate"`
@@ -87,6 +139,7 @@ type personResp struct {
 
 type relResp struct {
 	ID           string `json:"id"`
+	CanvasID     string `json:"canvasId"`
 	Type         string `json:"type"`
 	FromPersonID string `json:"fromPersonId"`
 	ToPersonID   string `json:"toPersonId"`
@@ -97,9 +150,44 @@ type graphResp struct {
 	Relationships []relResp    `json:"relationships"`
 }
 
-func (ts *testServer) createPerson(name string) personResp {
+func (ts *testServer) listCanvases() []canvasResp {
 	ts.t.Helper()
-	status, code, data := ts.doJSON("POST", "/api/v1/persons", map[string]any{"name": name, "gender": "male"})
+	status, code, data := ts.doJSON("GET", "/api/v1/canvases", nil)
+	if status != 200 || code != 0 {
+		ts.t.Fatalf("list canvases: status=%d code=%d", status, code)
+	}
+	var canvases []canvasResp
+	if err := json.Unmarshal(data, &canvases); err != nil {
+		ts.t.Fatal(err)
+	}
+	return canvases
+}
+
+func (ts *testServer) defaultCanvasID() string {
+	ts.t.Helper()
+	canvases := ts.listCanvases()
+	if len(canvases) == 0 {
+		ts.t.Fatal("no canvas available")
+	}
+	return canvases[0].ID
+}
+
+func (ts *testServer) createCanvas(name string) canvasResp {
+	ts.t.Helper()
+	status, code, data := ts.doJSON("POST", "/api/v1/canvases", map[string]any{"name": name})
+	if status != 200 || code != 0 {
+		ts.t.Fatalf("create canvas %s: status=%d code=%d", name, status, code)
+	}
+	var c canvasResp
+	if err := json.Unmarshal(data, &c); err != nil {
+		ts.t.Fatal(err)
+	}
+	return c
+}
+
+func (ts *testServer) createPerson(canvasID, name string) personResp {
+	ts.t.Helper()
+	status, code, data := ts.doJSON("POST", "/api/v1/canvases/"+canvasID+"/persons", map[string]any{"name": name, "gender": "male"})
 	if status != 200 || code != 0 {
 		ts.t.Fatalf("create person %s: status=%d code=%d", name, status, code)
 	}
@@ -118,9 +206,270 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestCanvasAPI(t *testing.T) {
+	ts := newTestServer(t)
+
+	canvases := ts.listCanvases()
+	if len(canvases) != 1 || canvases[0].Name != "我的画布" {
+		t.Fatalf("expected default canvas, got %+v", canvases)
+	}
+	defaultID := canvases[0].ID
+
+	created := ts.createCanvas("  测试画布  ")
+	if created.Name != "测试画布" || created.ID == "" || created.CreatedAt == "" || created.UpdatedAt == "" {
+		t.Fatalf("unexpected created canvas: %+v", created)
+	}
+
+	status, code, data := ts.doJSON("PATCH", "/api/v1/canvases/"+created.ID, map[string]any{"name": "  改名  "})
+	if status != 200 || code != 0 {
+		t.Fatalf("rename canvas: %d/%d", status, code)
+	}
+	var renamed canvasResp
+	if err := json.Unmarshal(data, &renamed); err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Name != "改名" || renamed.ID != created.ID {
+		t.Fatalf("unexpected renamed canvas: %+v", renamed)
+	}
+
+	for _, bad := range []string{"", "   ", strings.Repeat("字", 51)} {
+		status, code, _ = ts.doJSON("POST", "/api/v1/canvases", map[string]any{"name": bad})
+		if status != 400 || code != 40001 {
+			t.Fatalf("bad canvas name %q: expected 400/40001, got %d/%d", bad, status, code)
+		}
+		status, env := ts.doEnvelope("PATCH", "/api/v1/canvases/"+created.ID, map[string]any{"name": bad})
+		if status != 400 || env.Code != 40001 || env.Message != "请输入画布名称（1-50个字符）" {
+			t.Fatalf("bad rename %q: got %d %+v", bad, status, env)
+		}
+	}
+
+	// malformed JSON body
+	status, env := ts.doRaw("POST", "/api/v1/canvases", "{")
+	if status != 400 || env.Code != 40001 || env.Message != "请求参数格式错误" {
+		t.Fatalf("malformed body: got %d %+v", status, env)
+	}
+	status, env = ts.doRaw("PATCH", "/api/v1/canvases/"+created.ID, "{")
+	if status != 400 || env.Code != 40001 || env.Message != "请求参数格式错误" {
+		t.Fatalf("malformed rename body: got %d %+v", status, env)
+	}
+
+	// nonexistent canvas
+	status, env = ts.doEnvelope("PATCH", "/api/v1/canvases/missing", map[string]any{"name": "有效名称"})
+	if status != 404 || env.Code != 40404 || env.Message != "画布不存在" {
+		t.Fatalf("rename missing canvas: got %d %+v", status, env)
+	}
+	status, env = ts.doEnvelope("DELETE", "/api/v1/canvases/missing", nil)
+	if status != 404 || env.Code != 40404 || env.Message != "画布不存在" {
+		t.Fatalf("delete missing canvas: got %d %+v", status, env)
+	}
+
+	// delete created canvas succeeds (default remains)
+	status, code, data = ts.doJSON("DELETE", "/api/v1/canvases/"+created.ID, nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("delete canvas: %d/%d", status, code)
+	}
+	var deleted struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &deleted); err != nil {
+		t.Fatal(err)
+	}
+	if deleted.ID != created.ID {
+		t.Fatalf("unexpected delete response: %+v", deleted)
+	}
+	canvases = ts.listCanvases()
+	if len(canvases) != 1 || canvases[0].ID != defaultID {
+		t.Fatalf("expected only default canvas after delete, got %+v", canvases)
+	}
+}
+
+func TestDeleteCanvasGuardAndCascade(t *testing.T) {
+	ts := newTestServer(t)
+	defaultID := ts.defaultCanvasID()
+
+	// last canvas cannot be deleted
+	status, env := ts.doEnvelope("DELETE", "/api/v1/canvases/"+defaultID, nil)
+	if status != 400 || env.Code != 40001 || env.Message != "至少保留一个画布" {
+		t.Fatalf("delete last canvas: got %d %+v", status, env)
+	}
+
+	a1 := ts.createPerson(defaultID, "A1")
+	a2 := ts.createPerson(defaultID, "A2")
+	status, code, _ := ts.doJSON("POST", "/api/v1/canvases/"+defaultID+"/relationships", map[string]any{
+		"type": "spouse", "fromPersonId": a1.ID, "toPersonId": a2.ID,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("create relationship: %d/%d", status, code)
+	}
+
+	cvB := ts.createCanvas("画布B")
+	b1 := ts.createPerson(cvB.ID, "B1")
+
+	status, code, _ = ts.doJSON("DELETE", "/api/v1/canvases/"+defaultID, nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("delete default canvas: %d/%d", status, code)
+	}
+	// deleted canvas and its data are no longer accessible
+	status, env = ts.doEnvelope("GET", "/api/v1/canvases/"+defaultID+"/graph", nil)
+	if status != 404 || env.Code != 40404 || env.Message != "画布不存在" {
+		t.Fatalf("deleted canvas graph: got %d %+v", status, env)
+	}
+	status, env = ts.doEnvelope("GET", "/api/v1/canvases/"+defaultID+"/persons/"+a1.ID, nil)
+	if status != 404 || env.Code != 40404 {
+		t.Fatalf("deleted canvas person: got %d %+v", status, env)
+	}
+	// other canvas is intact
+	canvases := ts.listCanvases()
+	if len(canvases) != 1 || canvases[0].ID != cvB.ID {
+		t.Fatalf("expected canvas B only, got %+v", canvases)
+	}
+	status, code, data := ts.doJSON("GET", "/api/v1/canvases/"+cvB.ID+"/graph", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("canvas B graph: %d/%d", status, code)
+	}
+	var g graphResp
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Persons) != 1 || g.Persons[0].ID != b1.ID || len(g.Relationships) != 0 {
+		t.Fatalf("unexpected canvas B graph: %+v", g)
+	}
+}
+
+func TestOldRoutesRemoved(t *testing.T) {
+	ts := newTestServer(t)
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/v1/graph"},
+		{"POST", "/api/v1/persons"},
+		{"GET", "/api/v1/persons/x"},
+		{"PUT", "/api/v1/persons/x"},
+		{"PATCH", "/api/v1/persons/x/position"},
+		{"DELETE", "/api/v1/persons/x"},
+		{"GET", "/api/v1/relationships"},
+		{"POST", "/api/v1/relationships"},
+		{"PATCH", "/api/v1/relationships/x"},
+		{"DELETE", "/api/v1/relationships/x"},
+	} {
+		if got := ts.doStatus(tc.method, tc.path); got != 404 {
+			t.Fatalf("%s %s expected 404, got %d", tc.method, tc.path, got)
+		}
+	}
+}
+
+func TestCanvasIsolationHTTP(t *testing.T) {
+	ts := newTestServer(t)
+	aID := ts.defaultCanvasID()
+	cvB := ts.createCanvas("画布B")
+	bID := cvB.ID
+
+	a1 := ts.createPerson(aID, "A1")
+	a2 := ts.createPerson(aID, "A2")
+	status, code, data := ts.doJSON("POST", "/api/v1/canvases/"+aID+"/relationships", map[string]any{
+		"type": "spouse", "fromPersonId": a1.ID, "toPersonId": a2.ID,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("create A relation: %d/%d", status, code)
+	}
+	var rel relResp
+	if err := json.Unmarshal(data, &rel); err != nil {
+		t.Fatal(err)
+	}
+	b1 := ts.createPerson(bID, "B1")
+
+	// B graph/list do not show A data
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+bID+"/graph", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("graph B: %d/%d", status, code)
+	}
+	var g graphResp
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Persons) != 1 || g.Persons[0].ID != b1.ID || len(g.Relationships) != 0 {
+		t.Fatalf("canvas B graph leaked A data: %+v", g)
+	}
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+bID+"/relationships", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("list rels B: %d/%d", status, code)
+	}
+	var rels []relResp
+	if err := json.Unmarshal(data, &rels); err != nil {
+		t.Fatal(err)
+	}
+	if len(rels) != 0 {
+		t.Fatalf("canvas B relationships leaked: %+v", rels)
+	}
+
+	// Access A person through B paths -> 404
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{"GET", "/api/v1/canvases/" + bID + "/persons/" + a1.ID, nil},
+		{"PUT", "/api/v1/canvases/" + bID + "/persons/" + a1.ID, map[string]any{"name": "X", "gender": "male"}},
+		{"PATCH", "/api/v1/canvases/" + bID + "/persons/" + a1.ID + "/position", map[string]any{"x": 1, "y": 2}},
+		{"DELETE", "/api/v1/canvases/" + bID + "/persons/" + a1.ID, nil},
+	} {
+		status, env := ts.doEnvelope(tc.method, tc.path, tc.body)
+		if status != 404 || env.Code != 40404 || env.Message != "人物不存在" {
+			t.Fatalf("%s %s: got %d %+v", tc.method, tc.path, status, env)
+		}
+	}
+
+	// Cross-canvas relationship creation -> 400
+	status, env := ts.doEnvelope("POST", "/api/v1/canvases/"+bID+"/relationships", map[string]any{
+		"type": "spouse", "fromPersonId": a1.ID, "toPersonId": b1.ID,
+	})
+	if status != 400 || env.Code != 40001 || env.Message != "关联人物不存在" {
+		t.Fatalf("cross-canvas create relationship: got %d %+v", status, env)
+	}
+	// Cross-canvas relationship update/delete -> 404
+	status, env = ts.doEnvelope("PATCH", "/api/v1/canvases/"+bID+"/relationships/"+rel.ID, map[string]any{"isDivorced": true})
+	if status != 404 || env.Code != 40404 {
+		t.Fatalf("cross-canvas update relationship: got %d %+v", status, env)
+	}
+	status, env = ts.doEnvelope("DELETE", "/api/v1/canvases/"+bID+"/relationships/"+rel.ID, nil)
+	if status != 404 || env.Code != 40404 {
+		t.Fatalf("cross-canvas delete relationship: got %d %+v", status, env)
+	}
+
+	// A still intact
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+aID+"/graph", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("graph A: %d/%d", status, code)
+	}
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Persons) != 2 || len(g.Relationships) != 1 {
+		t.Fatalf("canvas A data should remain: %+v", g)
+	}
+}
+
+func TestNonexistentCanvasHTTP(t *testing.T) {
+	ts := newTestServer(t)
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/v1/canvases/missing/graph"},
+		{"POST", "/api/v1/canvases/missing/persons"},
+		{"GET", "/api/v1/canvases/missing/relationships"},
+		{"POST", "/api/v1/canvases/missing/relationships"},
+	} {
+		var body any
+		if tc.method == "POST" {
+			body = map[string]any{"name": "X"}
+		}
+		status, env := ts.doEnvelope(tc.method, tc.path, body)
+		if status != 404 || env.Code != 40404 || env.Message != "画布不存在" {
+			t.Fatalf("%s %s: got %d %+v", tc.method, tc.path, status, env)
+		}
+	}
+}
+
 func TestCreatePersonValidation(t *testing.T) {
 	ts := newTestServer(t)
-	status, code, _ := ts.doJSON("POST", "/api/v1/persons", map[string]any{"name": "   "})
+	cid := ts.defaultCanvasID()
+	status, code, _ := ts.doJSON("POST", "/api/v1/canvases/"+cid+"/persons", map[string]any{"name": "   "})
 	if status != 400 || code != 40001 {
 		t.Fatalf("expected 400/40001, got %d/%d", status, code)
 	}
@@ -128,10 +477,11 @@ func TestCreatePersonValidation(t *testing.T) {
 
 func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 	ts := newTestServer(t)
-	a := ts.createPerson("张三")
-	b := ts.createPerson("李四")
+	cid := ts.defaultCanvasID()
+	a := ts.createPerson(cid, "张三")
+	b := ts.createPerson(cid, "李四")
 
-	status, code, data := ts.doJSON("GET", "/api/v1/graph", nil)
+	status, code, data := ts.doJSON("GET", "/api/v1/canvases/"+cid+"/graph", nil)
 	if status != 200 || code != 0 {
 		t.Fatalf("graph: %d/%d", status, code)
 	}
@@ -143,11 +493,11 @@ func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 		t.Fatalf("unexpected graph: %+v", g)
 	}
 
-	status, code, _ = ts.doJSON("PATCH", "/api/v1/persons/"+a.ID+"/position", map[string]any{"x": 123.5, "y": 456.25})
+	status, code, _ = ts.doJSON("PATCH", "/api/v1/canvases/"+cid+"/persons/"+a.ID+"/position", map[string]any{"x": 123.5, "y": 456.25})
 	if status != 200 || code != 0 {
 		t.Fatalf("update position: %d/%d", status, code)
 	}
-	status, code, data = ts.doJSON("GET", "/api/v1/persons/"+a.ID, nil)
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+cid+"/persons/"+a.ID, nil)
 	if status != 200 || code != 0 {
 		t.Fatalf("get person: %d/%d", status, code)
 	}
@@ -160,21 +510,21 @@ func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 	}
 
 	// create spouse a-b and parent_child a-c
-	status, code, _ = ts.doJSON("POST", "/api/v1/relationships", map[string]any{
+	status, code, _ = ts.doJSON("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
 		"type": "spouse", "fromPersonId": a.ID, "toPersonId": b.ID,
 	})
 	if status != 200 || code != 0 {
 		t.Fatalf("create spouse: %d/%d", status, code)
 	}
-	c := ts.createPerson("王五")
-	status, code, _ = ts.doJSON("POST", "/api/v1/relationships", map[string]any{
+	c := ts.createPerson(cid, "王五")
+	status, code, _ = ts.doJSON("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
 		"type": "parent_child", "fromPersonId": a.ID, "toPersonId": c.ID, "parentRole": "father",
 	})
 	if status != 200 || code != 0 {
 		t.Fatalf("create parent_child: %d/%d", status, code)
 	}
 	// cycle c -> a rejected
-	status, code, _ = ts.doJSON("POST", "/api/v1/relationships", map[string]any{
+	status, code, _ = ts.doJSON("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
 		"type": "parent_child", "fromPersonId": c.ID, "toPersonId": a.ID, "parentRole": "father",
 	})
 	if status != 400 || code != 40001 {
@@ -182,11 +532,11 @@ func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 	}
 
 	// delete b: person and its spouse relation gone, parent_child remains
-	status, code, _ = ts.doJSON("DELETE", "/api/v1/persons/"+b.ID, nil)
+	status, code, _ = ts.doJSON("DELETE", "/api/v1/canvases/"+cid+"/persons/"+b.ID, nil)
 	if status != 200 || code != 0 {
 		t.Fatalf("delete person: %d/%d", status, code)
 	}
-	_, _, data = ts.doJSON("GET", "/api/v1/graph", nil)
+	_, _, data = ts.doJSON("GET", "/api/v1/canvases/"+cid+"/graph", nil)
 	if err := json.Unmarshal(data, &g); err != nil {
 		t.Fatal(err)
 	}
@@ -203,11 +553,11 @@ func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 	}
 
 	// delete a: all remaining relations gone
-	status, code, _ = ts.doJSON("DELETE", "/api/v1/persons/"+a.ID, nil)
+	status, code, _ = ts.doJSON("DELETE", "/api/v1/canvases/"+cid+"/persons/"+a.ID, nil)
 	if status != 200 || code != 0 {
 		t.Fatalf("delete a: %d/%d", status, code)
 	}
-	_, _, data = ts.doJSON("GET", "/api/v1/graph", nil)
+	_, _, data = ts.doJSON("GET", "/api/v1/canvases/"+cid+"/graph", nil)
 	if err := json.Unmarshal(data, &g); err != nil {
 		t.Fatal(err)
 	}
@@ -216,17 +566,47 @@ func TestGraphPositionsAndDeleteCascade(t *testing.T) {
 	}
 }
 
+func TestRelationshipValidationHTTP(t *testing.T) {
+	ts := newTestServer(t)
+	cid := ts.defaultCanvasID()
+	a := ts.createPerson(cid, "A")
+	b := ts.createPerson(cid, "B")
+	child := ts.createPerson(cid, "C")
+
+	// date validation
+	status, env := ts.doEnvelope("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
+		"type": "spouse", "fromPersonId": a.ID, "toPersonId": b.ID, "marriageDate": "2099-01-01",
+	})
+	if status != 400 || env.Code != 40001 || !strings.Contains(env.Message, "结婚日期") {
+		t.Fatalf("future marriage date: got %d %+v", status, env)
+	}
+	// role uniqueness
+	status, code, _ := ts.doJSON("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
+		"type": "parent_child", "fromPersonId": a.ID, "toPersonId": child.ID, "parentRole": "father",
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("create father: %d/%d", status, code)
+	}
+	status, env = ts.doEnvelope("POST", "/api/v1/canvases/"+cid+"/relationships", map[string]any{
+		"type": "parent_child", "fromPersonId": b.ID, "toPersonId": child.ID, "parentRole": "father",
+	})
+	if status != 400 || env.Code != 40001 || !strings.Contains(env.Message, "生父") {
+		t.Fatalf("role duplicate: got %d %+v", status, env)
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	ts := newTestServer(t)
-	status, code, _ := ts.doJSON("GET", "/api/v1/persons/missing-id", nil)
+	cid := ts.defaultCanvasID()
+	status, code, _ := ts.doJSON("GET", "/api/v1/canvases/"+cid+"/persons/missing-id", nil)
 	if status != 404 || code != 40404 {
 		t.Fatalf("person not found: %d/%d", status, code)
 	}
-	status, code, _ = ts.doJSON("PATCH", "/api/v1/relationships/missing-id", map[string]any{"isDivorced": true})
+	status, code, _ = ts.doJSON("PATCH", "/api/v1/canvases/"+cid+"/relationships/missing-id", map[string]any{"isDivorced": true})
 	if status != 404 || code != 40404 {
 		t.Fatalf("relationship not found: %d/%d", status, code)
 	}
-	status, code, _ = ts.doJSON("DELETE", "/api/v1/relationships/missing-id", nil)
+	status, code, _ = ts.doJSON("DELETE", "/api/v1/canvases/"+cid+"/relationships/missing-id", nil)
 	if status != 404 || code != 40404 {
 		t.Fatalf("delete relationship not found: %d/%d", status, code)
 	}
@@ -269,7 +649,8 @@ func (ts *testServer) uploadFile(filename string, content []byte) (int, apiEnvel
 
 func TestUpdatePositionValidation(t *testing.T) {
 	ts := newTestServer(t)
-	p := ts.createPerson("张三")
+	cid := ts.defaultCanvasID()
+	p := ts.createPerson(cid, "张三")
 
 	for _, body := range []any{
 		map[string]any{},
@@ -277,13 +658,13 @@ func TestUpdatePositionValidation(t *testing.T) {
 		map[string]any{"y": 20},
 		json.RawMessage("null"),
 	} {
-		status, code, _ := ts.doJSON("PATCH", "/api/v1/persons/"+p.ID+"/position", body)
+		status, code, _ := ts.doJSON("PATCH", "/api/v1/canvases/"+cid+"/persons/"+p.ID+"/position", body)
 		if status != 400 || code != 40001 {
 			t.Fatalf("body %#v: expected 400/40001, got %d/%d", body, status, code)
 		}
 	}
 
-	status, code, data := ts.doJSON("PATCH", "/api/v1/persons/"+p.ID+"/position", map[string]any{"x": 12.5, "y": -34.75})
+	status, code, data := ts.doJSON("PATCH", "/api/v1/canvases/"+cid+"/persons/"+p.ID+"/position", map[string]any{"x": 12.5, "y": -34.75})
 	if status != 200 || code != 0 {
 		t.Fatalf("valid position update: %d/%d", status, code)
 	}

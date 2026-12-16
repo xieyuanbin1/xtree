@@ -13,7 +13,7 @@ func (h *handlers) createPerson(c *gin.Context) {
 		fail(c, apperr.BadRequest("请求参数格式错误"))
 		return
 	}
-	p, err := h.svc.CreatePerson(c.Request.Context(), in)
+	p, err := h.svc.CreatePerson(c.Request.Context(), c.Param("canvasId"), in)
 	if err != nil {
 		fail(c, err)
 		return
@@ -22,7 +22,7 @@ func (h *handlers) createPerson(c *gin.Context) {
 }
 
 func (h *handlers) getPerson(c *gin.Context) {
-	p, err := h.svc.GetPerson(c.Request.Context(), c.Param("id"))
+	p, err := h.svc.GetPerson(c.Request.Context(), c.Param("canvasId"), c.Param("id"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -36,7 +36,7 @@ func (h *handlers) updatePerson(c *gin.Context) {
 		fail(c, apperr.BadRequest("请求参数格式错误"))
 		return
 	}
-	p, err := h.svc.UpdatePerson(c.Request.Context(), c.Param("id"), in)
+	p, err := h.svc.UpdatePerson(c.Request.Context(), c.Param("canvasId"), c.Param("id"), in)
 	if err != nil {
 		fail(c, err)
 		return
@@ -50,7 +50,7 @@ func (h *handlers) updatePosition(c *gin.Context) {
 		fail(c, apperr.BadRequest("请求参数格式错误"))
 		return
 	}
-	p, err := h.svc.UpdatePersonPosition(c.Request.Context(), c.Param("id"), in)
+	p, err := h.svc.UpdatePersonPosition(c.Request.Context(), c.Param("canvasId"), c.Param("id"), in)
 	if err != nil {
 		fail(c, err)
 		return
@@ -60,7 +60,7 @@ func (h *handlers) updatePosition(c *gin.Context) {
 
 func (h *handlers) deletePerson(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.svc.DeletePerson(c.Request.Context(), id); err != nil {
+	if err := h.svc.DeletePerson(c.Request.Context(), c.Param("canvasId"), id); err != nil {
 		fail(c, err)
 		return
 	}
@@ -68,7 +68,7 @@ func (h *handlers) deletePerson(c *gin.Context) {
 }
 
 func (h *handlers) getGraph(c *gin.Context) {
-	g, err := h.svc.GetGraph(c.Request.Context())
+	g, err := h.svc.GetGraph(c.Request.Context(), c.Param("canvasId"))
 	if err != nil {
 		fail(c, err)
 		return
