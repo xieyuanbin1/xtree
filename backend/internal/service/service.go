@@ -2,6 +2,7 @@ package service
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"xtree/backend/internal/apperr"
@@ -12,6 +13,7 @@ import (
 type Service struct {
 	store *store.Store
 	now   func() time.Time
+	relMu sync.Mutex
 }
 
 func New(s *store.Store) *Service {

@@ -103,6 +103,8 @@ func (s *Service) validateSpouseDates(isDivorced bool, marriageRaw, divorceRaw s
 }
 
 func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipInput) (*model.Relationship, error) {
+	s.relMu.Lock()
+	defer s.relMu.Unlock()
 	relType := strings.TrimSpace(in.Type)
 	from := strings.TrimSpace(in.FromPersonID)
 	to := strings.TrimSpace(in.ToPersonID)
@@ -198,6 +200,8 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 }
 
 func (s *Service) UpdateRelationship(ctx context.Context, id string, in model.RelationshipUpdateInput) (*model.Relationship, error) {
+	s.relMu.Lock()
+	defer s.relMu.Unlock()
 	rel, err := s.store.GetRelationship(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -260,6 +264,8 @@ func (s *Service) UpdateRelationship(ctx context.Context, id string, in model.Re
 }
 
 func (s *Service) DeleteRelationship(ctx context.Context, id string) error {
+	s.relMu.Lock()
+	defer s.relMu.Unlock()
 	err := s.store.DeleteRelationship(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return apperr.NotFound("关系不存在")

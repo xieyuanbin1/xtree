@@ -44,8 +44,8 @@ type PersonInput struct {
 }
 
 type PositionInput struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
+	X *float64 `json:"x"`
+	Y *float64 `json:"y"`
 }
 
 type RelationshipInput struct {

@@ -133,10 +133,14 @@ func (s *Service) UpdatePerson(ctx context.Context, id string, in model.PersonIn
 }
 
 func (s *Service) UpdatePersonPosition(ctx context.Context, id string, in model.PositionInput) (*model.Person, error) {
-	if math.IsNaN(in.X) || math.IsNaN(in.Y) || math.IsInf(in.X, 0) || math.IsInf(in.Y, 0) {
+	if in.X == nil || in.Y == nil {
+		return nil, apperr.BadRequest("坐标参数不完整，请同时提供 x 和 y")
+	}
+	x, y := *in.X, *in.Y
+	if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 		return nil, apperr.BadRequest("坐标值不合法")
 	}
-	p, err := s.store.UpdatePersonPosition(ctx, id, in.X, in.Y, s.now().UTC().Format(time.RFC3339))
+	p, err := s.store.UpdatePersonPosition(ctx, id, x, y, s.now().UTC().Format(time.RFC3339))
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, apperr.NotFound("人物不存在")
 	}

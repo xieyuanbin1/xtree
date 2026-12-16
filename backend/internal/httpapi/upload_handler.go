@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -13,13 +14,21 @@ import (
 	"xtree/backend/internal/apperr"
 )
 
+const maxAvatarBytes = 2 << 20
+
 func (h *handlers) uploadAvatar(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAvatarBytes+64<<10)
 	file, err := c.FormFile("file")
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			fail(c, apperr.BadRequest("头像大小不能超过 2MB"))
+			return
+		}
 		fail(c, apperr.BadRequest("请选择头像文件"))
 		return
 	}
-	if file.Size > 2<<20 {
+	if file.Size > maxAvatarBytes {
 		fail(c, apperr.BadRequest("头像大小不能超过 2MB"))
 		return
 	}
@@ -29,12 +38,12 @@ func (h *handlers) uploadAvatar(c *gin.Context) {
 		return
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 2<<20+1))
+	data, err := io.ReadAll(io.LimitReader(f, maxAvatarBytes+1))
 	if err != nil {
 		fail(c, apperr.BadRequest("无法读取头像文件"))
 		return
 	}
-	if len(data) > 2<<20 {
+	if len(data) > maxAvatarBytes {
 		fail(c, apperr.BadRequest("头像大小不能超过 2MB"))
 		return
 	}

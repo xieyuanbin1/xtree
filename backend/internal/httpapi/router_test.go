@@ -267,6 +267,35 @@ func (ts *testServer) uploadFile(filename string, content []byte) (int, apiEnvel
 	return resp.StatusCode, env
 }
 
+func TestUpdatePositionValidation(t *testing.T) {
+	ts := newTestServer(t)
+	p := ts.createPerson("张三")
+
+	for _, body := range []any{
+		map[string]any{},
+		map[string]any{"x": 10},
+		map[string]any{"y": 20},
+		json.RawMessage("null"),
+	} {
+		status, code, _ := ts.doJSON("PATCH", "/api/v1/persons/"+p.ID+"/position", body)
+		if status != 400 || code != 40001 {
+			t.Fatalf("body %#v: expected 400/40001, got %d/%d", body, status, code)
+		}
+	}
+
+	status, code, data := ts.doJSON("PATCH", "/api/v1/persons/"+p.ID+"/position", map[string]any{"x": 12.5, "y": -34.75})
+	if status != 200 || code != 0 {
+		t.Fatalf("valid position update: %d/%d", status, code)
+	}
+	var got personResp
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.X != 12.5 || got.Y != -34.75 {
+		t.Fatalf("position not updated: %+v", got)
+	}
+}
+
 func TestUploadAvatar(t *testing.T) {
 	ts := newTestServer(t)
 	png := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 64)...)
@@ -287,5 +316,16 @@ func TestUploadAvatar(t *testing.T) {
 	status, env = ts.uploadFile("note.txt", []byte("hello, this is plain text"))
 	if status != 400 || env.Code != 40001 {
 		t.Fatalf("upload text should fail 400/40001, got %d/%d", status, env.Code)
+	}
+
+	oversized := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 2<<20)...)
+	status, env = ts.uploadFile("big.png", oversized)
+	if status != 400 || env.Code != 40001 || !strings.Contains(env.Message, "2MB") {
+		t.Fatalf("oversized upload should fail 400/40001 about 2MB, got %d/%d %q", status, env.Code, env.Message)
+	}
+	tooLarge := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 2<<20+64<<10)...)
+	status, env = ts.uploadFile("huge.png", tooLarge)
+	if status != 400 || env.Code != 40001 || !strings.Contains(env.Message, "2MB") {
+		t.Fatalf("huge upload should fail 400/40001 about 2MB, got %d/%d %q", status, env.Code, env.Message)
 	}
 }
