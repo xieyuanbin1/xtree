@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useGraphStore } from '../store/useGraphStore'
 import CanvasNameDialog from './CanvasNameDialog'
 import ConfirmDialog from './ConfirmDialog'
@@ -17,7 +17,6 @@ export default function CanvasSwitcher() {
   const canvases = useGraphStore((s) => s.canvases)
   const currentCanvasId = useGraphStore((s) => s.currentCanvasId)
   const loading = useGraphStore((s) => s.loading)
-  const loadError = useGraphStore((s) => s.loadError)
   const switchCanvas = useGraphStore((s) => s.switchCanvas)
   const createCanvas = useGraphStore((s) => s.createCanvas)
   const renameCanvas = useGraphStore((s) => s.renameCanvas)
@@ -31,8 +30,19 @@ export default function CanvasSwitcher() {
   const [deleting, setDeleting] = useState(false)
   const deletingRef = useRef(false)
 
-  const selectDisabled = loading || Boolean(loadError) || canvases.length === 0
+  const selectDisabled = loading || canvases.length === 0
   const deleteDisabled = !currentCanvas || canvases.length <= 1
+
+  // Drop any open dialog/delete state when the active canvas changes.
+  useEffect(() => {
+    // Resetting local UI state on canvas switch is intentional cross-store sync.
+    // oxlint-disable-next-line react/set-state-in-effect
+    setNameDialog(null)
+    // oxlint-disable-next-line react/set-state-in-effect
+    setDeleteTarget(null)
+    // oxlint-disable-next-line react/set-state-in-effect
+    setDeleting(false)
+  }, [currentCanvasId])
 
   const handleDelete = async () => {
     if (!deleteTarget || deletingRef.current) return

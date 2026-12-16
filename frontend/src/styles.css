@@ -169,7 +169,7 @@ button {
   cursor: not-allowed;
 }
 
-.canvas-switcher .btn {
+.canvas-switcher > .btn {
   flex: 0 0 auto;
   padding: 0 9px;
 }
@@ -1211,7 +1211,7 @@ button {
     max-width: 140px;
   }
 
-  .canvas-switcher .btn {
+  .canvas-switcher > .btn {
     padding: 0 8px;
   }
 

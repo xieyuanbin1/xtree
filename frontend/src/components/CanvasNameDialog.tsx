@@ -58,7 +58,10 @@ export default function CanvasNameDialog({
               maxLength={50}
               placeholder="请输入画布名称"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (error) setError(null)
+              }}
             />
           </div>
           {error && (

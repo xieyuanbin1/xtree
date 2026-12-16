@@ -310,6 +310,62 @@ describe('init', () => {
     expect(state.loadError).toBeNull()
     expect(state.loading).toBe(false)
   })
+
+  it('ignores an in-flight init after switchCanvas resolves first', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB], currentCanvasId: 'c1' })
+    const initFetch = deferred<Canvas[]>()
+    vi.mocked(api.getCanvases).mockReturnValueOnce(initFetch.promise)
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p2', canvasId: 'c2' })],
+      relationships: [],
+    })
+
+    const initPromise = useGraphStore.getState().init()
+    await useGraphStore.getState().switchCanvas('c2')
+
+    initFetch.resolve([canvasA])
+    await initPromise
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c2')
+    expect(state.canvases).toEqual([canvasA, canvasB])
+    expect(state.persons.p2).toBeDefined()
+    expect(state.persons.p1).toBeUndefined()
+    expect(state.loading).toBe(false)
+    expect(api.getGraph).toHaveBeenCalledTimes(1)
+    expect(api.getGraph).toHaveBeenCalledWith('c2')
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c2')
+  })
+
+  it('ignores an in-flight init after createCanvas resolves first', async () => {
+    useGraphStore.setState({ canvases: [canvasA, canvasB], currentCanvasId: 'c1' })
+    const initFetch = deferred<Canvas[]>()
+    vi.mocked(api.getCanvases)
+      .mockReturnValueOnce(initFetch.promise)
+      .mockResolvedValueOnce([canvasA, canvasB, canvasC])
+    vi.mocked(api.createCanvas).mockResolvedValueOnce(canvasC)
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson({ id: 'p3', canvasId: 'c3' })],
+      relationships: [],
+    })
+
+    const initPromise = useGraphStore.getState().init()
+    const created = await useGraphStore.getState().createCanvas('画布三')
+    expect(created).toEqual(canvasC)
+
+    initFetch.resolve([canvasA, canvasB])
+    await initPromise
+
+    const state = useGraphStore.getState()
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.canvases).toEqual([canvasA, canvasB, canvasC])
+    expect(state.persons.p3).toBeDefined()
+    expect(state.persons.p1).toBeUndefined()
+    expect(state.loading).toBe(false)
+    expect(api.getGraph).toHaveBeenCalledTimes(1)
+    expect(api.getGraph).toHaveBeenCalledWith('c3')
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
 })
 
 describe('switchCanvas', () => {

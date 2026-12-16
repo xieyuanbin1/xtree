@@ -45,6 +45,7 @@ const persistedPositions = new Map<string, { x: number; y: number }>()
 let nextPositionSaveSeq = 0
 let graphLoadSeq = 0
 let initGeneration = 0
+let initListGeneration: number | null = null
 let loadedCanvasId: string | null = null
 
 function nextSaveSeq(id: string): number {
@@ -99,9 +100,11 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   init: async () => {
     const generation = ++initGeneration
+    initListGeneration = generation
     set({ loading: true, loadError: null })
     try {
       const canvases = await api.getCanvases()
+      if (initListGeneration === generation) initListGeneration = null
       if (generation !== initGeneration) return
       const saved = readSavedCanvasId()
       const chosen = saved && canvases.some((c) => c.id === saved)
@@ -124,6 +127,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       saveCanvasId(chosen)
       await get().loadGraph(chosen)
     } catch (err) {
+      if (initListGeneration === generation) initListGeneration = null
       if (generation !== initGeneration) return
       set({ loadError: errorMessage(err, '加载画布列表失败'), loading: false })
     }
@@ -131,6 +135,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   switchCanvas: async (id) => {
     if (id === get().currentCanvasId) return
+    invalidateInit()
     graphLoadSeq += 1
     resetPositionState()
     set({
@@ -180,6 +185,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   createCanvas: async (name) => {
     const canvas = await api.createCanvas({ name })
     const canvases = await api.getCanvases()
+    invalidateInit()
     set({ canvases })
     await get().switchCanvas(canvas.id)
     return canvas
@@ -187,6 +193,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   renameCanvas: async (id, name) => {
     const updated = await api.renameCanvas(id, { name })
+    invalidateInit()
     set((s) => ({
       canvases: s.canvases.map((c) => (c.id === id ? updated : c)),
     }))
@@ -195,6 +202,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   deleteCanvas: async (id) => {
     await api.deleteCanvas(id)
+    invalidateInit()
     const state = get()
     const remaining = state.canvases.filter((c) => c.id !== id)
     if (state.currentCanvasId !== id) {
@@ -420,6 +428,17 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   },
 }))
 
+// Invalidate any in-flight init so its stale result cannot overwrite newer
+// canvas mutation state. If init is still awaiting the canvas list, release
+// the loading state it owned since it will no longer update state.
+function invalidateInit(): void {
+  initGeneration += 1
+  if (initListGeneration !== null) {
+    initListGeneration = null
+    useGraphStore.setState({ loading: false })
+  }
+}
+
 export function __resetGraphStoreForTests(): void {
   if (toastTimer !== null) {
     clearTimeout(toastTimer)
@@ -430,5 +449,6 @@ export function __resetGraphStoreForTests(): void {
   nextPositionSaveSeq = 0
   graphLoadSeq = 0
   initGeneration = 0
+  initListGeneration = null
   loadedCanvasId = null
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -106,7 +107,7 @@ export default function Modal({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [closeDisabled, onClose])
 
-  return (
+  const backdrop = (
     <div
       className="modal-backdrop"
       onMouseDown={(e) => {
@@ -128,4 +129,10 @@ export default function Modal({
       </div>
     </div>
   )
+
+  // Render into document.body so the backdrop is not confined by a parent
+  // stacking context (e.g. the toolbar's z-index).
+  return typeof document === 'undefined'
+    ? backdrop
+    : createPortal(backdrop, document.body)
 }
