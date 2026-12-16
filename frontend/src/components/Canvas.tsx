@@ -23,6 +23,7 @@ const edgeTypes = { spouse: SpouseEdge, family: FamilyEdge }
 export default function Canvas() {
   const persons = useGraphStore((s) => s.persons)
   const relationships = useGraphStore((s) => s.relationships)
+  const selectedPersonId = useGraphStore((s) => s.selectedPersonId)
   const loading = useGraphStore((s) => s.loading)
   const movePersonLocal = useGraphStore((s) => s.movePersonLocal)
   const savePersonPosition = useGraphStore((s) => s.savePersonPosition)
@@ -40,8 +41,9 @@ export default function Canvas() {
         data: { person: p },
         draggable: true,
         selectable: false,
+        zIndex: p.id === selectedPersonId ? 10 : 0,
       })),
-    [persons],
+    [persons, selectedPersonId],
   )
 
   const edges = useMemo<Edge[]>(() => {
@@ -98,9 +100,12 @@ export default function Canvas() {
         y: node.position.y,
       }
       delete dragOriginsRef.current[node.id]
+      if (origin.x === node.position.x && origin.y === node.position.y) return
+      // Ensure the store has the final position before persisting it.
+      movePersonLocal(node.id, node.position.x, node.position.y)
       void savePersonPosition(node.id, origin)
     },
-    [savePersonPosition],
+    [movePersonLocal, savePersonPosition],
   )
 
   const onNodeClick: NodeMouseHandler = useCallback(
@@ -130,6 +135,7 @@ export default function Canvas() {
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
+        nodeDragThreshold={4}
         minZoom={0.1}
         maxZoom={4}
         fitView

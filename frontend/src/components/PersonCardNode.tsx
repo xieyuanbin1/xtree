@@ -13,14 +13,19 @@ const GENDER_LABEL: Record<Person['gender'], string> = {
   unknown: '未知',
 }
 
-export default function PersonCardNode({ id, data, isConnectable }: NodeProps<PersonNode>) {
+export default function PersonCardNode({
+  id,
+  data,
+  isConnectable,
+  dragging,
+}: NodeProps<PersonNode>) {
   const selected = useGraphStore((s) => s.selectedPersonId === id)
   const { person } = data
   const { name, avatarUrl, gender, birthDate, deathDate, isDeceased } = person
 
   return (
     <div
-      className={`person-card ${isDeceased ? 'deceased' : ''} ${selected ? 'selected' : ''}`}
+      className={`person-card ${isDeceased ? 'deceased' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
     >
       <div className="person-avatar">
         {avatarUrl ? (

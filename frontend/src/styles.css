@@ -159,6 +159,7 @@ button {
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
+.person-card.dragging,
 .react-flow__node.dragging .person-card {
   cursor: grabbing;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
