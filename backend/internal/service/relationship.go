@@ -266,3 +266,7 @@ func (s *Service) DeleteRelationship(ctx context.Context, id string) error {
 	}
 	return err
 }
+
+func (s *Service) ListRelationships(ctx context.Context) ([]model.Relationship, error) {
+	return s.store.ListRelationships(ctx)
+}
