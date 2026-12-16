@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   Background,
   BackgroundVariant,
   ConnectionMode,
   ReactFlow,
+  useReactFlow,
   type Edge,
   type EdgeMouseHandler,
   type NodeMouseHandler,
@@ -94,7 +95,12 @@ function reconcileNodes(
   return changed ? next : prev
 }
 
-export default function Canvas() {
+interface Props {
+  onPaneDoubleClick?: (x: number, y: number) => void
+}
+
+export default function Canvas({ onPaneDoubleClick }: Props) {
+  const { screenToFlowPosition } = useReactFlow()
   const hasPersons = useGraphStore((s) => Object.keys(s.persons).length > 0)
   const relationships = useGraphStore((s) => s.relationships)
   const loading = useGraphStore((s) => s.loading)
@@ -202,8 +208,19 @@ export default function Canvas() {
     [selectEdge],
   )
 
+  const handleDoubleClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (!onPaneDoubleClick) return
+      if (!(event.target instanceof Element)) return
+      if (!event.target.classList.contains('react-flow__pane')) return
+      const pos = screenToFlowPosition({ x: event.clientX, y: event.clientY })
+      onPaneDoubleClick(pos.x, pos.y)
+    },
+    [onPaneDoubleClick, screenToFlowPosition],
+  )
+
   return (
-    <>
+    <div className="canvas-root" onDoubleClick={handleDoubleClick}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -214,6 +231,7 @@ export default function Canvas() {
         minZoom={0.1}
         maxZoom={4}
         fitView
+        zoomOnDoubleClick={false}
         proOptions={{ hideAttribution: true }}
         onNodesChange={onNodesChange}
         onNodeDragStart={onNodeDragStart}
@@ -225,6 +243,6 @@ export default function Canvas() {
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#cfd6e0" />
       </ReactFlow>
       {!hasPersons && !loading && <EmptyState />}
-    </>
+    </div>
   )
 }

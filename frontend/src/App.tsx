@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import Canvas from './components/Canvas'
 import Legend from './components/Legend'
+import PersonCreateDialog from './components/PersonCreateDialog'
 import Toolbar from './components/Toolbar'
 import { useGraphStore } from './store/useGraphStore'
 
@@ -8,6 +9,9 @@ export default function App() {
   const loadGraph = useGraphStore((s) => s.loadGraph)
   const loading = useGraphStore((s) => s.loading)
   const loadError = useGraphStore((s) => s.loadError)
+  const selectPerson = useGraphStore((s) => s.selectPerson)
+
+  const [creatingAt, setCreatingAt] = useState<{ x: number; y: number } | null>(null)
 
   useEffect(() => {
     void loadGraph()
@@ -15,7 +19,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <Toolbar />
+      <Toolbar onAddPerson={(x, y) => setCreatingAt({ x, y })} />
       <div className="canvas-wrap">
         {loading ? (
           <div className="status-overlay">加载中…</div>
@@ -34,11 +38,22 @@ export default function App() {
           </div>
         ) : (
           <>
-            <Canvas />
+            <Canvas onPaneDoubleClick={(x, y) => setCreatingAt({ x, y })} />
             <Legend />
           </>
         )}
       </div>
+      {creatingAt && (
+        <PersonCreateDialog
+          x={creatingAt.x}
+          y={creatingAt.y}
+          onClose={() => setCreatingAt(null)}
+          onCreated={(person) => {
+            setCreatingAt(null)
+            selectPerson(person.id)
+          }}
+        />
+      )}
     </div>
   )
 }
