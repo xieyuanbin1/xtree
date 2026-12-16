@@ -1,7 +1,19 @@
 package model
 
+type Canvas struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+type CanvasInput struct {
+	Name string `json:"name"`
+}
+
 type Person struct {
 	ID         string  `json:"id"`
+	CanvasID   string  `json:"canvasId"`
 	Name       string  `json:"name"`
 	AvatarURL  *string `json:"avatarUrl"`
 	Gender     string  `json:"gender"`
@@ -18,6 +30,7 @@ type Person struct {
 
 type Relationship struct {
 	ID           string  `json:"id"`
+	CanvasID     string  `json:"canvasId"`
 	Type         string  `json:"type"`
 	FromPersonID string  `json:"fromPersonId"`
 	ToPersonID   string  `json:"toPersonId"`

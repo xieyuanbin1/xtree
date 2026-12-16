@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )
 
 var ErrNotFound = errors.New("not found")
+
+const defaultCanvasName = "我的画布"
 
 type Store struct {
 	db *sql.DB
@@ -28,11 +32,151 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	legacy, err := needsMigration(db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if legacy {
+		if err := migrateLegacy(db); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := ensureDefaultCanvas(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
+}
+
+func tableExists(db *sql.DB, table string) (bool, error) {
+	var name string
+	err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func columnExists(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+func needsMigration(db *sql.DB) (bool, error) {
+	exists, err := tableExists(db, "persons")
+	if err != nil || !exists {
+		return false, err
+	}
+	hasCanvas, err := columnExists(db, "persons", "canvas_id")
+	if err != nil {
+		return false, err
+	}
+	return !hasCanvas, nil
+}
+
+func migrateLegacy(db *sql.DB) error {
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() { _, _ = db.Exec(`PRAGMA foreign_keys = ON`) }()
+
+	relExists, err := tableExists(db, "relationships")
+	if err != nil {
+		return err
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if relExists {
+		if _, err := tx.Exec(`ALTER TABLE relationships RENAME TO relationships_old`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`ALTER TABLE persons RENAME TO persons_old`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(tablesSchema); err != nil {
+		return err
+	}
+
+	canvasID := uuid.NewString()
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.Exec(
+		`INSERT INTO canvases (id, name, created_at, updated_at) VALUES (?,?,?,?)`,
+		canvasID, defaultCanvasName, now, now,
+	); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(`
+		INSERT INTO persons (id, canvas_id, name, avatar_url, gender, birth_date, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at)
+		SELECT id, ?, name, avatar_url, gender, birth_date, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at
+		FROM persons_old`, canvasID); err != nil {
+		return err
+	}
+	if relExists {
+		if _, err := tx.Exec(`
+			INSERT INTO relationships (id, canvas_id, type, from_person_id, to_person_id, is_divorced, marriage_date, divorce_date, parent_type, parent_role, created_at, updated_at)
+			SELECT id, ?, type, from_person_id, to_person_id, is_divorced, marriage_date, divorce_date, parent_type, parent_role, created_at, updated_at
+			FROM relationships_old`, canvasID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DROP TABLE relationships_old`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DROP TABLE persons_old`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(indexesSchema); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func ensureDefaultCanvas(db *sql.DB) error {
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM canvases`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := db.Exec(
+		`INSERT INTO canvases (id, name, created_at, updated_at) VALUES (?,?,?,?)`,
+		uuid.NewString(), defaultCanvasName, now, now,
+	)
+	return err
 }
 
 func (s *Store) Close() error { return s.db.Close() }

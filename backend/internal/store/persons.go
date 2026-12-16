@@ -8,7 +8,7 @@ import (
 	"xtree/backend/internal/model"
 )
 
-const personColumns = `id, name, avatar_url, gender, birth_date, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at`
+const personColumns = `id, canvas_id, name, avatar_url, gender, birth_date, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -19,7 +19,7 @@ func scanPerson(sc rowScanner) (*model.Person, error) {
 	var avatarURL, birthDate, deathDate, address, occupation sql.NullString
 	var isDeceased int
 	err := sc.Scan(
-		&p.ID, &p.Name, &avatarURL, &p.Gender, &birthDate, &deathDate,
+		&p.ID, &p.CanvasID, &p.Name, &avatarURL, &p.Gender, &birthDate, &deathDate,
 		&isDeceased, &address, &occupation, &p.X, &p.Y, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -36,15 +36,15 @@ func scanPerson(sc rowScanner) (*model.Person, error) {
 
 func (s *Store) CreatePerson(ctx context.Context, p *model.Person) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO persons (`+personColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate), nullStr(p.DeathDate),
+		`INSERT INTO persons (`+personColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.CanvasID, p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate), nullStr(p.DeathDate),
 		boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation), p.X, p.Y, p.CreatedAt, p.UpdatedAt,
 	)
 	return err
 }
 
-func (s *Store) GetPerson(ctx context.Context, id string) (*model.Person, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+personColumns+` FROM persons WHERE id = ?`, id)
+func (s *Store) GetPerson(ctx context.Context, canvasID, id string) (*model.Person, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+personColumns+` FROM persons WHERE canvas_id = ? AND id = ?`, canvasID, id)
 	p, err := scanPerson(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -55,8 +55,9 @@ func (s *Store) GetPerson(ctx context.Context, id string) (*model.Person, error)
 	return p, nil
 }
 
-func (s *Store) ListPersons(ctx context.Context) ([]model.Person, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+personColumns+` FROM persons ORDER BY created_at ASC, id ASC`)
+func (s *Store) ListPersons(ctx context.Context, canvasID string) ([]model.Person, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+personColumns+` FROM persons WHERE canvas_id = ? ORDER BY created_at ASC, id ASC`, canvasID)
 	if err != nil {
 		return nil, err
 	}
@@ -78,9 +79,9 @@ func (s *Store) ListPersons(ctx context.Context) ([]model.Person, error) {
 
 func (s *Store) UpdatePerson(ctx context.Context, p *model.Person) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE persons SET name=?, avatar_url=?, gender=?, birth_date=?, death_date=?, is_deceased=?, address=?, occupation=?, updated_at=? WHERE id=?`,
+		`UPDATE persons SET name=?, avatar_url=?, gender=?, birth_date=?, death_date=?, is_deceased=?, address=?, occupation=?, updated_at=? WHERE canvas_id=? AND id=?`,
 		p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate), nullStr(p.DeathDate),
-		boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation), p.UpdatedAt, p.ID,
+		boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation), p.UpdatedAt, p.CanvasID, p.ID,
 	)
 	if err != nil {
 		return err
@@ -95,10 +96,10 @@ func (s *Store) UpdatePerson(ctx context.Context, p *model.Person) error {
 	return nil
 }
 
-func (s *Store) UpdatePersonPosition(ctx context.Context, id string, x, y float64, updatedAt string) (*model.Person, error) {
+func (s *Store) UpdatePersonPosition(ctx context.Context, canvasID, id string, x, y float64, updatedAt string) (*model.Person, error) {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE persons SET pos_x=?, pos_y=?, updated_at=? WHERE id=?`,
-		x, y, updatedAt, id,
+		`UPDATE persons SET pos_x=?, pos_y=?, updated_at=? WHERE canvas_id=? AND id=?`,
+		x, y, updatedAt, canvasID, id,
 	)
 	if err != nil {
 		return nil, err
@@ -110,11 +111,11 @@ func (s *Store) UpdatePersonPosition(ctx context.Context, id string, x, y float6
 	if n == 0 {
 		return nil, ErrNotFound
 	}
-	return s.GetPerson(ctx, id)
+	return s.GetPerson(ctx, canvasID, id)
 }
 
-func (s *Store) DeletePerson(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM persons WHERE id=?`, id)
+func (s *Store) DeletePerson(ctx context.Context, canvasID, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM persons WHERE canvas_id=? AND id=?`, canvasID, id)
 	if err != nil {
 		return err
 	}
