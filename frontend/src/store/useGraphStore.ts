@@ -190,7 +190,13 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       let removedEdge = false
       for (const [rid, r] of Object.entries(s.relationships)) {
         if (r.fromPersonId === id || r.toPersonId === id) {
-          if (s.selectedEdgeId === rid) removedEdge = true
+          if (
+            s.selectedEdgeId === rid ||
+            s.selectedEdgeId === `spouse:${rid}` ||
+            s.selectedEdgeId?.startsWith('family:')
+          ) {
+            removedEdge = true
+          }
           continue
         }
         relationships[rid] = r
@@ -228,9 +234,14 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     set((s) => {
       const relationships = { ...s.relationships }
       delete relationships[id]
+      const removedIsParentChild = s.relationships[id]?.type === 'parent_child'
+      const cleared =
+        s.selectedEdgeId === id ||
+        s.selectedEdgeId === `spouse:${id}` ||
+        (removedIsParentChild && (s.selectedEdgeId?.startsWith('family:') ?? false))
       return {
         relationships,
-        selectedEdgeId: s.selectedEdgeId === id ? null : s.selectedEdgeId,
+        selectedEdgeId: cleared ? null : s.selectedEdgeId,
       }
     })
   },

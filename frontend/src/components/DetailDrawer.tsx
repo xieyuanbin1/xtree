@@ -85,6 +85,7 @@ export default function DetailDrawer() {
   const closeDrawer = useGraphStore((s) => s.closeDrawer)
   const updatePerson = useGraphStore((s) => s.updatePerson)
   const deletePerson = useGraphStore((s) => s.deletePerson)
+  const deleteRelationship = useGraphStore((s) => s.deleteRelationship)
   const uploadAvatar = useGraphStore((s) => s.uploadAvatar)
   const showToast = useGraphStore((s) => s.showToast)
 
@@ -96,6 +97,8 @@ export default function DetailDrawer() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [relDialog, setRelDialog] = useState<RelDialogState>(null)
+  const [relDeleteTarget, setRelDeleteTarget] = useState<Relationship | null>(null)
+  const [relDeleting, setRelDeleting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // Reset transient UI state whenever the selected person changes or the drawer closes.
@@ -105,6 +108,8 @@ export default function DetailDrawer() {
     setError(null)
     setConfirmDelete(false)
     setRelDialog(null)
+    setRelDeleteTarget(null)
+    setRelDeleting(false)
     setUploading(false)
     setSaving(false)
     setDeleting(false)
@@ -269,6 +274,26 @@ export default function DetailDrawer() {
       setConfirmDelete(false)
       showToast(err instanceof Error ? err.message : '删除失败')
     }
+  }
+
+  const handleDeleteRelationship = async () => {
+    if (!relDeleteTarget) return
+    setRelDeleting(true)
+    try {
+      await deleteRelationship(relDeleteTarget.id)
+      setRelDeleteTarget(null)
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '删除关系失败')
+    } finally {
+      setRelDeleting(false)
+      setRelDeleteTarget(null)
+    }
+  }
+
+  const relDeleteMessage = (rel: Relationship): string => {
+    if (rel.type === 'spouse') return '确定解除该配偶关系？'
+    const childName = persons[rel.toPersonId]?.name ?? '子女'
+    return `确定解除 ${parentRoleLabel(rel)} 与 ${childName} 的亲子关系？`
   }
 
   if (!drawerOpen || !selectedPerson) return null
@@ -536,6 +561,13 @@ export default function DetailDrawer() {
                           >
                             编辑
                           </button>
+                          <button
+                            type="button"
+                            className="link-btn relation-action danger-link"
+                            onClick={() => setRelDeleteTarget(rel)}
+                          >
+                            删除
+                          </button>
                         </div>
                       </li>
                     ))}
@@ -568,6 +600,13 @@ export default function DetailDrawer() {
                           >
                             编辑
                           </button>
+                          <button
+                            type="button"
+                            className="link-btn relation-action danger-link"
+                            onClick={() => setRelDeleteTarget(rel)}
+                          >
+                            删除
+                          </button>
                         </div>
                       </li>
                     ))}
@@ -599,6 +638,13 @@ export default function DetailDrawer() {
                             onClick={() => setRelDialog({ mode: 'edit', relationship: rel })}
                           >
                             编辑
+                          </button>
+                          <button
+                            type="button"
+                            className="link-btn relation-action danger-link"
+                            onClick={() => setRelDeleteTarget(rel)}
+                          >
+                            删除
                           </button>
                         </div>
                       </li>
@@ -637,6 +683,21 @@ export default function DetailDrawer() {
           }}
           onConfirm={() => {
             if (!deleting) void handleDeletePerson()
+          }}
+        />
+      )}
+
+      {relDeleteTarget && (
+        <ConfirmDialog
+          title="解除关系"
+          message={relDeleteMessage(relDeleteTarget)}
+          confirmText={relDeleting ? '删除中…' : '确认'}
+          danger
+          onCancel={() => {
+            if (!relDeleting) setRelDeleteTarget(null)
+          }}
+          onConfirm={() => {
+            if (!relDeleting) void handleDeleteRelationship()
           }}
         />
       )}

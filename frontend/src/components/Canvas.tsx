@@ -16,6 +16,7 @@ import { useGraphStore } from '../store/useGraphStore'
 import type { Person } from '../types'
 import { buildFamilyGroups } from '../utils/family'
 import PersonCardNode, { type PersonNode } from './PersonCardNode'
+import ConfirmDialog from './ConfirmDialog'
 import SpouseEdge from './edges/SpouseEdge'
 import FamilyEdge from './edges/FamilyEdge'
 import EmptyState from './EmptyState'
@@ -111,8 +112,21 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   const selectPerson = useGraphStore((s) => s.selectPerson)
   const selectEdge = useGraphStore((s) => s.selectEdge)
   const clearSelection = useGraphStore((s) => s.clearSelection)
+  const selectedEdgeId = useGraphStore((s) => s.selectedEdgeId)
+  const deleteRelationship = useGraphStore((s) => s.deleteRelationship)
+  const showToast = useGraphStore((s) => s.showToast)
 
   const dragOriginsRef = useRef<Record<string, { x: number; y: number }>>({})
+  const [pendingDeleteRelId, setPendingDeleteRelId] = useState<string | null>(null)
+  const [deletingRel, setDeletingRel] = useState(false)
+
+  const selectedSpouseRelId =
+    selectedEdgeId && selectedEdgeId.startsWith('spouse:')
+      ? selectedEdgeId.slice('spouse:'.length)
+      : null
+  const selectedSpouseExists = selectedSpouseRelId
+    ? Boolean(relationships[selectedSpouseRelId])
+    : false
 
   const [nodes, setNodes] = useState<PersonNode[]>(() =>
     reconcileNodes([], useGraphStore.getState().persons),
@@ -219,6 +233,47 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
     [onConnectPair],
   )
 
+  const handleDeleteSpouseRel = useCallback(async () => {
+    if (!pendingDeleteRelId) return
+    const id = pendingDeleteRelId
+    setDeletingRel(true)
+    try {
+      await deleteRelationship(id)
+      setPendingDeleteRelId(null)
+    } catch (err) {
+      setPendingDeleteRelId(null)
+      showToast(err instanceof Error ? err.message : '删除连线失败')
+    } finally {
+      setDeletingRel(false)
+    }
+  }, [deleteRelationship, pendingDeleteRelId, showToast])
+
+  // Global Delete/Backspace shortcut for the selected spouse edge.
+  useEffect(() => {
+    if (!selectedSpouseRelId || !selectedSpouseExists) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+      if (event.defaultPrevented) return
+      if (document.querySelector('.modal-backdrop')) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        if (
+          target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          target.closest('input, textarea, select, [contenteditable="true"]')
+        ) {
+          return
+        }
+      }
+      event.preventDefault()
+      setPendingDeleteRelId(selectedSpouseRelId)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedSpouseRelId, selectedSpouseExists])
+
   const handleDoubleClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (!onPaneDoubleClick) return
@@ -231,30 +286,58 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   )
 
   return (
-    <div className="canvas-root" onDoubleClick={handleDoubleClick}>
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        connectionMode={ConnectionMode.Loose}
-        nodeDragThreshold={4}
-        minZoom={0.1}
-        maxZoom={4}
-        fitView
-        zoomOnDoubleClick={false}
-        proOptions={{ hideAttribution: true }}
-        onNodesChange={onNodesChange}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDragStop={onNodeDragStop}
-        onNodeClick={onNodeClick}
-        onPaneClick={onPaneClick}
-        onEdgeClick={onEdgeClick}
-        onConnect={handleConnect}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#cfd6e0" />
-      </ReactFlow>
-      {!hasPersons && !loading && <EmptyState />}
-    </div>
+    <>
+      <div className="canvas-root" onDoubleClick={handleDoubleClick}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          connectionMode={ConnectionMode.Loose}
+          nodeDragThreshold={4}
+          minZoom={0.1}
+          maxZoom={4}
+          fitView
+          zoomOnDoubleClick={false}
+          proOptions={{ hideAttribution: true }}
+          onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
+          onNodeDragStop={onNodeDragStop}
+          onNodeClick={onNodeClick}
+          onPaneClick={onPaneClick}
+          onEdgeClick={onEdgeClick}
+          onConnect={handleConnect}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#cfd6e0" />
+        </ReactFlow>
+        {selectedSpouseRelId && selectedSpouseExists && (
+          <div className="edge-action-bar" role="toolbar" aria-label="连线操作">
+            <span className="edge-action-label">已选中配偶连线</span>
+            <button
+              type="button"
+              className="btn btn-sm danger"
+              onClick={() => setPendingDeleteRelId(selectedSpouseRelId)}
+            >
+              删除连线
+            </button>
+          </div>
+        )}
+        {!hasPersons && !loading && <EmptyState />}
+      </div>
+      {pendingDeleteRelId && (
+        <ConfirmDialog
+          title="删除连线"
+          message="确定解除该配偶关系？"
+          confirmText={deletingRel ? '删除中…' : '确认'}
+          danger
+          onCancel={() => {
+            if (!deletingRel) setPendingDeleteRelId(null)
+          }}
+          onConfirm={() => {
+            if (!deletingRel) void handleDeleteSpouseRel()
+          }}
+        />
+      )}
+    </>
   )
 }

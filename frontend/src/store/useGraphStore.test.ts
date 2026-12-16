@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
-import type { Person } from '../types'
+import type { Person, Relationship } from '../types'
 import { __resetGraphStoreForTests, useGraphStore } from './useGraphStore'
 
 vi.mock('../api/client', () => ({
@@ -30,6 +30,23 @@ function makePerson(overrides: Partial<Person> = {}): Person {
     occupation: null,
     x: 0,
     y: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeRelationship(overrides: Partial<Relationship> = {}): Relationship {
+  return {
+    id: 'r1',
+    type: 'spouse',
+    fromPersonId: 'p1',
+    toPersonId: 'p2',
+    isDivorced: false,
+    marriageDate: null,
+    divorceDate: null,
+    parentType: null,
+    parentRole: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -184,6 +201,106 @@ describe('savePersonPosition', () => {
     await save
 
     expect(positionOf()).toEqual({ x: 30, y: 0 })
+  })
+})
+
+describe('selected edge cleanup on deletion', () => {
+  it('clears selected spouse edge when its relationship is deleted', async () => {
+    useGraphStore.setState({
+      relationships: { r1: makeRelationship() },
+      selectedEdgeId: 'spouse:r1',
+    })
+    vi.mocked(api.deleteRelationship).mockResolvedValueOnce({ id: 'r1' })
+
+    await useGraphStore.getState().deleteRelationship('r1')
+
+    expect(useGraphStore.getState().selectedEdgeId).toBeNull()
+    expect(useGraphStore.getState().relationships.r1).toBeUndefined()
+  })
+
+  it('keeps selected family edge when an unrelated spouse relationship is deleted', async () => {
+    useGraphStore.setState({
+      relationships: {
+        r1: makeRelationship(),
+        r2: makeRelationship({
+          id: 'r2',
+          type: 'parent_child',
+          parentType: 'biological',
+          parentRole: 'father',
+        }),
+      },
+      selectedEdgeId: 'family:g1',
+    })
+    vi.mocked(api.deleteRelationship).mockResolvedValueOnce({ id: 'r1' })
+
+    await useGraphStore.getState().deleteRelationship('r1')
+
+    expect(useGraphStore.getState().selectedEdgeId).toBe('family:g1')
+  })
+
+  it('clears selected family edge when a parent-child relationship is deleted', async () => {
+    useGraphStore.setState({
+      relationships: {
+        r2: makeRelationship({
+          id: 'r2',
+          type: 'parent_child',
+          parentType: 'biological',
+          parentRole: 'father',
+        }),
+      },
+      selectedEdgeId: 'family:g1',
+    })
+    vi.mocked(api.deleteRelationship).mockResolvedValueOnce({ id: 'r2' })
+
+    await useGraphStore.getState().deleteRelationship('r2')
+
+    expect(useGraphStore.getState().selectedEdgeId).toBeNull()
+  })
+
+  it('clears selected spouse edge when an endpoint person is deleted', async () => {
+    useGraphStore.setState({
+      persons: {
+        p1: makePerson(),
+        p2: makePerson({ id: 'p2' }),
+        p3: makePerson({ id: 'p3' }),
+      },
+      relationships: {
+        r1: makeRelationship(),
+        r2: makeRelationship({ id: 'r2', fromPersonId: 'p2', toPersonId: 'p3' }),
+      },
+      selectedEdgeId: 'spouse:r1',
+    })
+    vi.mocked(api.deletePerson).mockResolvedValueOnce({ id: 'p1' })
+
+    await useGraphStore.getState().deletePerson('p1')
+
+    expect(useGraphStore.getState().selectedEdgeId).toBeNull()
+    expect(useGraphStore.getState().relationships).toEqual({
+      r2: expect.objectContaining({ id: 'r2' }),
+    })
+  })
+
+  it('clears selected family edge when a related person is deleted', async () => {
+    useGraphStore.setState({
+      persons: {
+        p1: makePerson(),
+        p2: makePerson({ id: 'p2' }),
+      },
+      relationships: {
+        r2: makeRelationship({
+          id: 'r2',
+          type: 'parent_child',
+          parentType: 'biological',
+          parentRole: 'father',
+        }),
+      },
+      selectedEdgeId: 'family:g1',
+    })
+    vi.mocked(api.deletePerson).mockResolvedValueOnce({ id: 'p1' })
+
+    await useGraphStore.getState().deletePerson('p1')
+
+    expect(useGraphStore.getState().selectedEdgeId).toBeNull()
   })
 })
 

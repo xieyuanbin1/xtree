@@ -4,6 +4,7 @@ import DetailDrawer from './components/DetailDrawer'
 import Legend from './components/Legend'
 import PersonCreateDialog from './components/PersonCreateDialog'
 import RelationshipDialog from './components/RelationshipDialog'
+import Toast from './components/Toast'
 import Toolbar from './components/Toolbar'
 import { useGraphStore } from './store/useGraphStore'
 
@@ -69,6 +70,7 @@ export default function App() {
           }}
         />
       )}
+      <Toast />
     </div>
   )
 }
