@@ -26,9 +26,11 @@ export default function App() {
       <Toolbar onAddPerson={(x, y) => setCreatingAt({ x, y })} />
       <div className="canvas-wrap">
         {loading ? (
-          <div className="status-overlay">加载中…</div>
+          <div className="status-overlay" role="status">
+            加载中…
+          </div>
         ) : loadError ? (
-          <div className="status-overlay status-error">
+          <div className="status-overlay status-error" role="alert">
             <div>{loadError}</div>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { isValidPartialDate } from '../utils/dates'
 import {
   assemble,
@@ -11,6 +11,7 @@ interface Props {
   value: string
   onChange: (value: string) => void
   label?: string
+  hint?: string
 }
 
 interface InputState {
@@ -18,7 +19,8 @@ interface InputState {
   sourceValue: string
 }
 
-export default function PartialDateInput({ value, onChange, label }: Props) {
+export default function PartialDateInput({ value, onChange, label, hint }: Props) {
+  const hintId = useId()
   // Lazy initialization ensures the first paint already shows an existing date.
   const [state, setState] = useState<InputState>(() => ({
     fields: fieldsFromValue(value),
@@ -88,9 +90,15 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
   return (
     <div className="form-field partial-date-field">
       {label && <span className="form-label">{label}</span>}
-      <div className="partial-date" role="group" aria-label={groupLabel}>
+      <div
+        className="partial-date"
+        role="group"
+        aria-label={groupLabel}
+        aria-describedby={hint ? hintId : undefined}
+      >
         <select
           aria-label={`${groupLabel}精度`}
+          aria-describedby={hint ? hintId : undefined}
           value={precision}
           onChange={(e) => handlePrecision(e.target.value as DatePrecision)}
         >
@@ -103,6 +111,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part year"
             aria-label={`${groupLabel}年份`}
+            aria-describedby={hint ? hintId : undefined}
             aria-invalid={invalid || undefined}
             placeholder="年"
             inputMode="numeric"
@@ -115,6 +124,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part month"
             aria-label={`${groupLabel}月份`}
+            aria-describedby={hint ? hintId : undefined}
             aria-invalid={invalid || undefined}
             placeholder="月"
             inputMode="numeric"
@@ -127,6 +137,7 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           <input
             className="date-part day"
             aria-label={`${groupLabel}日`}
+            aria-describedby={hint ? hintId : undefined}
             aria-invalid={invalid || undefined}
             placeholder="日"
             inputMode="numeric"
@@ -136,6 +147,11 @@ export default function PartialDateInput({ value, onChange, label }: Props) {
           />
         )}
       </div>
+      {hint && (
+        <span id={hintId} className="form-hint">
+          {hint}
+        </span>
+      )}
       {invalid && (
         <span className="form-hint partial-date-warning" role="alert">
           日期格式不完整或无效，请补全或重新选择

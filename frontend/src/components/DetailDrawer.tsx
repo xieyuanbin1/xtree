@@ -519,7 +519,7 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 className="btn primary"
                 disabled={saving || uploading}
               >
-                {saving ? '保存中…' : '保存'}
+                {saving ? '保存中...' : '保存'}
               </button>
             </div>
           </form>

@@ -169,7 +169,7 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
             取消
           </button>
           <button type="submit" className="btn primary" disabled={pending}>
-            {submitting ? '创建中…' : '创建'}
+            {submitting ? '保存中...' : '创建'}
           </button>
         </div>
       </form>

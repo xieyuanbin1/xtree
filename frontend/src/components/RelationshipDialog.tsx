@@ -211,9 +211,19 @@ export default function RelationshipDialog(props: Props) {
 
   const spouseFields = (
     <>
-      <PartialDateInput label="结婚日期" value={marriageDate} onChange={setMarriageDate} />
+      <PartialDateInput
+        label="结婚日期"
+        value={marriageDate}
+        onChange={setMarriageDate}
+        hint="可只填年份或年月"
+      />
       {(editRel ? isDivorced : kind === 'divorced') && (
-        <PartialDateInput label="离婚日期" value={divorceDate} onChange={setDivorceDate} />
+        <PartialDateInput
+          label="离婚日期"
+          value={divorceDate}
+          onChange={setDivorceDate}
+          hint="可只填年份或年月"
+        />
       )}
     </>
   )
@@ -432,7 +442,7 @@ export default function RelationshipDialog(props: Props) {
             className="btn primary"
             disabled={submitting || awaitingTarget}
           >
-            {submitting ? '提交中…' : props.mode === 'edit' ? '保存' : '创建'}
+            {submitting ? '保存中...' : props.mode === 'edit' ? '保存' : '创建'}
           </button>
         </div>
       </form>

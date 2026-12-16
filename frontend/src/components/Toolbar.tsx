@@ -8,8 +8,12 @@ interface Props {
 export default function Toolbar({ onAddPerson }: Props) {
   const { fitView, zoomTo, screenToFlowPosition } = useReactFlow()
   const { zoom } = useViewport()
+  const loading = useGraphStore((s) => s.loading)
+  const loadError = useGraphStore((s) => s.loadError)
+  const disabled = loading || Boolean(loadError)
 
   const handleAddPerson = () => {
+    if (disabled) return
     const center = screenToFlowPosition({
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
@@ -31,12 +35,18 @@ export default function Toolbar({ onAddPerson }: Props) {
     <header className="toolbar">
       <h1 className="toolbar-title">人物关系图</h1>
       <div className="toolbar-actions">
-        <button type="button" className="btn primary" onClick={handleAddPerson}>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={handleAddPerson}
+          disabled={disabled}
+        >
           添加人物
         </button>
         <button
           type="button"
           className="btn"
+          disabled={disabled}
           onClick={() => {
             void fitView({ padding: 0.2, duration: 300 })
           }}
@@ -46,6 +56,7 @@ export default function Toolbar({ onAddPerson }: Props) {
         <button
           type="button"
           className="btn"
+          disabled={disabled}
           onClick={() => {
             void zoomTo(1, { duration: 200 })
           }}
