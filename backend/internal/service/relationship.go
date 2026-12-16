@@ -102,9 +102,12 @@ func (s *Service) validateSpouseDates(isDivorced bool, marriageRaw, divorceRaw s
 	return marriageDate, divorceDate, divorced, nil
 }
 
-func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipInput) (*model.Relationship, error) {
+func (s *Service) CreateRelationship(ctx context.Context, canvasID string, in model.RelationshipInput) (*model.Relationship, error) {
 	s.relMu.Lock()
 	defer s.relMu.Unlock()
+	if err := s.requireCanvas(ctx, canvasID); err != nil {
+		return nil, err
+	}
 	relType := strings.TrimSpace(in.Type)
 	from := strings.TrimSpace(in.FromPersonID)
 	to := strings.TrimSpace(in.ToPersonID)
@@ -116,7 +119,7 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 	}
 
 	for _, id := range []string{from, to} {
-		if _, err := s.store.GetPerson(ctx, id); err != nil {
+		if _, err := s.store.GetPerson(ctx, canvasID, id); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, apperr.BadRequest("关联人物不存在")
 			}
@@ -124,7 +127,7 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 		}
 	}
 
-	existing, err := s.store.FindRelationshipBetweenPair(ctx, from, to)
+	existing, err := s.store.FindRelationshipBetweenPair(ctx, canvasID, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +136,7 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 	}
 
 	rel := &model.Relationship{
+		CanvasID:     canvasID,
 		Type:         relType,
 		FromPersonID: from,
 		ToPersonID:   to,
@@ -167,7 +171,7 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 			return nil, apperr.BadRequest("父母子女关系不能设置婚姻信息")
 		}
 
-		rels, err := s.store.ListRelationships(ctx)
+		rels, err := s.store.ListRelationships(ctx, canvasID)
 		if err != nil {
 			return nil, err
 		}
@@ -199,10 +203,10 @@ func (s *Service) CreateRelationship(ctx context.Context, in model.RelationshipI
 	return rel, nil
 }
 
-func (s *Service) UpdateRelationship(ctx context.Context, id string, in model.RelationshipUpdateInput) (*model.Relationship, error) {
+func (s *Service) UpdateRelationship(ctx context.Context, canvasID, id string, in model.RelationshipUpdateInput) (*model.Relationship, error) {
 	s.relMu.Lock()
 	defer s.relMu.Unlock()
-	rel, err := s.store.GetRelationship(ctx, id)
+	rel, err := s.store.GetRelationship(ctx, canvasID, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, apperr.NotFound("关系不存在")
@@ -231,7 +235,7 @@ func (s *Service) UpdateRelationship(ctx context.Context, id string, in model.Re
 		if err != nil {
 			return nil, err
 		}
-		rels, err := s.store.ListRelationships(ctx)
+		rels, err := s.store.ListRelationships(ctx, canvasID)
 		if err != nil {
 			return nil, err
 		}
@@ -263,16 +267,19 @@ func (s *Service) UpdateRelationship(ctx context.Context, id string, in model.Re
 	return rel, nil
 }
 
-func (s *Service) DeleteRelationship(ctx context.Context, id string) error {
+func (s *Service) DeleteRelationship(ctx context.Context, canvasID, id string) error {
 	s.relMu.Lock()
 	defer s.relMu.Unlock()
-	err := s.store.DeleteRelationship(ctx, id)
+	err := s.store.DeleteRelationship(ctx, canvasID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return apperr.NotFound("关系不存在")
 	}
 	return err
 }
 
-func (s *Service) ListRelationships(ctx context.Context) ([]model.Relationship, error) {
-	return s.store.ListRelationships(ctx)
+func (s *Service) ListRelationships(ctx context.Context, canvasID string) ([]model.Relationship, error) {
+	if err := s.requireCanvas(ctx, canvasID); err != nil {
+		return nil, err
+	}
+	return s.store.ListRelationships(ctx, canvasID)
 }

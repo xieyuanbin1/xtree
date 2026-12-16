@@ -79,12 +79,16 @@ func (s *Service) normalizePersonInput(in model.PersonInput) (*model.Person, err
 	}, nil
 }
 
-func (s *Service) CreatePerson(ctx context.Context, in model.PersonInput) (*model.Person, error) {
+func (s *Service) CreatePerson(ctx context.Context, canvasID string, in model.PersonInput) (*model.Person, error) {
+	if err := s.requireCanvas(ctx, canvasID); err != nil {
+		return nil, err
+	}
 	p, err := s.normalizePersonInput(in)
 	if err != nil {
 		return nil, err
 	}
 	p.ID = uuid.NewString()
+	p.CanvasID = canvasID
 	now := s.now().UTC().Format(time.RFC3339)
 	p.CreatedAt = now
 	p.UpdatedAt = now
@@ -94,8 +98,8 @@ func (s *Service) CreatePerson(ctx context.Context, in model.PersonInput) (*mode
 	return p, nil
 }
 
-func (s *Service) GetPerson(ctx context.Context, id string) (*model.Person, error) {
-	p, err := s.store.GetPerson(ctx, id)
+func (s *Service) GetPerson(ctx context.Context, canvasID, id string) (*model.Person, error) {
+	p, err := s.store.GetPerson(ctx, canvasID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, apperr.NotFound("人物不存在")
 	}
@@ -105,12 +109,15 @@ func (s *Service) GetPerson(ctx context.Context, id string) (*model.Person, erro
 	return p, nil
 }
 
-func (s *Service) ListPersons(ctx context.Context) ([]model.Person, error) {
-	return s.store.ListPersons(ctx)
+func (s *Service) ListPersons(ctx context.Context, canvasID string) ([]model.Person, error) {
+	if err := s.requireCanvas(ctx, canvasID); err != nil {
+		return nil, err
+	}
+	return s.store.ListPersons(ctx, canvasID)
 }
 
-func (s *Service) UpdatePerson(ctx context.Context, id string, in model.PersonInput) (*model.Person, error) {
-	existing, err := s.GetPerson(ctx, id)
+func (s *Service) UpdatePerson(ctx context.Context, canvasID, id string, in model.PersonInput) (*model.Person, error) {
+	existing, err := s.GetPerson(ctx, canvasID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +126,7 @@ func (s *Service) UpdatePerson(ctx context.Context, id string, in model.PersonIn
 		return nil, err
 	}
 	p.ID = existing.ID
+	p.CanvasID = existing.CanvasID
 	p.CreatedAt = existing.CreatedAt
 	p.X = existing.X
 	p.Y = existing.Y
@@ -132,7 +140,7 @@ func (s *Service) UpdatePerson(ctx context.Context, id string, in model.PersonIn
 	return p, nil
 }
 
-func (s *Service) UpdatePersonPosition(ctx context.Context, id string, in model.PositionInput) (*model.Person, error) {
+func (s *Service) UpdatePersonPosition(ctx context.Context, canvasID, id string, in model.PositionInput) (*model.Person, error) {
 	if in.X == nil || in.Y == nil {
 		return nil, apperr.BadRequest("坐标参数不完整，请同时提供 x 和 y")
 	}
@@ -140,7 +148,7 @@ func (s *Service) UpdatePersonPosition(ctx context.Context, id string, in model.
 	if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 		return nil, apperr.BadRequest("坐标值不合法")
 	}
-	p, err := s.store.UpdatePersonPosition(ctx, id, x, y, s.now().UTC().Format(time.RFC3339))
+	p, err := s.store.UpdatePersonPosition(ctx, canvasID, id, x, y, s.now().UTC().Format(time.RFC3339))
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, apperr.NotFound("人物不存在")
 	}
@@ -150,20 +158,23 @@ func (s *Service) UpdatePersonPosition(ctx context.Context, id string, in model.
 	return p, nil
 }
 
-func (s *Service) DeletePerson(ctx context.Context, id string) error {
-	err := s.store.DeletePerson(ctx, id)
+func (s *Service) DeletePerson(ctx context.Context, canvasID, id string) error {
+	err := s.store.DeletePerson(ctx, canvasID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return apperr.NotFound("人物不存在")
 	}
 	return err
 }
 
-func (s *Service) GetGraph(ctx context.Context) (*model.Graph, error) {
-	persons, err := s.ListPersons(ctx)
+func (s *Service) GetGraph(ctx context.Context, canvasID string) (*model.Graph, error) {
+	if err := s.requireCanvas(ctx, canvasID); err != nil {
+		return nil, err
+	}
+	persons, err := s.store.ListPersons(ctx, canvasID)
 	if err != nil {
 		return nil, err
 	}
-	rels, err := s.store.ListRelationships(ctx)
+	rels, err := s.store.ListRelationships(ctx, canvasID)
 	if err != nil {
 		return nil, err
 	}

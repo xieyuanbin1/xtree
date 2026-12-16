@@ -11,9 +11,10 @@ import (
 )
 
 type Service struct {
-	store *store.Store
-	now   func() time.Time
-	relMu sync.Mutex
+	store    *store.Store
+	now      func() time.Time
+	relMu    sync.Mutex
+	canvasMu sync.Mutex
 }
 
 func New(s *store.Store) *Service {
