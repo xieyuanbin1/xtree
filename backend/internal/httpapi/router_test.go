@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -30,7 +31,12 @@ type apiEnvelope struct {
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	return newTestServerAt(t, filepath.Join(t.TempDir(), "test.db"))
+}
+
+func newTestServerAt(t *testing.T, dbPath string) *testServer {
+	t.Helper()
+	st, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,15 +132,17 @@ type canvasResp struct {
 }
 
 type personResp struct {
-	ID         string  `json:"id"`
-	CanvasID   string  `json:"canvasId"`
-	Name       string  `json:"name"`
-	Gender     string  `json:"gender"`
-	BirthDate  *string `json:"birthDate"`
-	DeathDate  *string `json:"deathDate"`
-	IsDeceased bool    `json:"isDeceased"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
+	ID             string  `json:"id"`
+	CanvasID       string  `json:"canvasId"`
+	Name           string  `json:"name"`
+	Gender         string  `json:"gender"`
+	BirthDate      *string `json:"birthDate"`
+	BirthCalendar  string  `json:"birthCalendar"`
+	BirthLeapMonth bool    `json:"birthLeapMonth"`
+	DeathDate      *string `json:"deathDate"`
+	IsDeceased     bool    `json:"isDeceased"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
 }
 
 type relResp struct {
@@ -678,6 +686,208 @@ func TestUpdatePositionValidation(t *testing.T) {
 	}
 	if got.X != 12.5 || got.Y != -34.75 {
 		t.Fatalf("position not updated: %+v", got)
+	}
+}
+
+func TestPersonBirthCalendarHTTP(t *testing.T) {
+	ts := newTestServer(t)
+	cid := ts.defaultCanvasID()
+
+	// 未传历法字段时默认公历、非闰月。
+	created := ts.createPerson(cid, "默认公历")
+	if created.BirthCalendar != "solar" || created.BirthLeapMonth {
+		t.Fatalf("default birth calendar fields unexpected: %+v", created)
+	}
+	status, code, data := ts.doJSON("GET", "/api/v1/canvases/"+cid+"/persons/"+created.ID, nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("get default person: %d/%d", status, code)
+	}
+	var got personResp
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.BirthCalendar != "solar" || got.BirthLeapMonth {
+		t.Fatalf("get default person fields unexpected: %+v", got)
+	}
+
+	// 创建农历闰月人物并检查 GET/Graph 往返。
+	status, code, data = ts.doJSON("POST", "/api/v1/canvases/"+cid+"/persons", map[string]any{
+		"name": "农历闰月", "gender": "female",
+		"birthDate": "2020-04-01", "birthCalendar": "lunar", "birthLeapMonth": true,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("create lunar person: %d/%d", status, code)
+	}
+	var lunar personResp
+	if err := json.Unmarshal(data, &lunar); err != nil {
+		t.Fatal(err)
+	}
+	if lunar.BirthDate == nil || *lunar.BirthDate != "2020-04-01" || lunar.BirthCalendar != "lunar" || !lunar.BirthLeapMonth {
+		t.Fatalf("lunar create response unexpected: %+v", lunar)
+	}
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+cid+"/persons/"+lunar.ID, nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("get lunar person: %d/%d", status, code)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.BirthDate == nil || *got.BirthDate != "2020-04-01" || got.BirthCalendar != "lunar" || !got.BirthLeapMonth {
+		t.Fatalf("lunar get response unexpected: %+v", got)
+	}
+	status, code, data = ts.doJSON("GET", "/api/v1/canvases/"+cid+"/graph", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("graph: %d/%d", status, code)
+	}
+	var g graphResp
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range g.Persons {
+		if p.ID == lunar.ID {
+			found = true
+			if p.BirthCalendar != "lunar" || !p.BirthLeapMonth || p.BirthDate == nil || *p.BirthDate != "2020-04-01" {
+				t.Fatalf("graph lunar fields unexpected: %+v", p)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("lunar person missing from graph: %+v", g.Persons)
+	}
+
+	// 更新为农历闰月并再切回公历。
+	toUpdate := ts.createPerson(cid, "待更新历法")
+	status, code, data = ts.doJSON("PUT", "/api/v1/canvases/"+cid+"/persons/"+toUpdate.ID, map[string]any{
+		"name": "待更新历法", "gender": "male",
+		"birthDate": "1990-05-08", "birthCalendar": "lunar", "birthLeapMonth": true,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("update to lunar: %d/%d", status, code)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.BirthCalendar != "lunar" || !got.BirthLeapMonth || got.BirthDate == nil || *got.BirthDate != "1990-05-08" {
+		t.Fatalf("update lunar response unexpected: %+v", got)
+	}
+	status, code, data = ts.doJSON("PUT", "/api/v1/canvases/"+cid+"/persons/"+toUpdate.ID, map[string]any{
+		"name": "待更新历法", "gender": "male",
+		"birthDate": "1990-06-30", "birthCalendar": "solar", "birthLeapMonth": false,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("update back to solar: %d/%d", status, code)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.BirthCalendar != "solar" || got.BirthLeapMonth || got.BirthDate == nil || *got.BirthDate != "1990-06-30" {
+		t.Fatalf("update solar response unexpected: %+v", got)
+	}
+
+	// 农历死亡日期不早于换算后的公历出生日期可保存。
+	status, code, data = ts.doJSON("POST", "/api/v1/canvases/"+cid+"/persons", map[string]any{
+		"name": "同日死亡", "gender": "male",
+		"birthDate": "2020-04-01", "birthCalendar": "lunar", "birthLeapMonth": true, "deathDate": "2020-05-23",
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("lunar birth same day death: %d/%d", status, code)
+	}
+
+	// 校验失败返回 400/40001。
+	bad := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"invalid calendar", map[string]any{"name": "A", "birthCalendar": "mars"}, "出生历法不合法"},
+		{"solar leap", map[string]any{"name": "A", "birthCalendar": "solar", "birthLeapMonth": true}, "公历生日不能设置闰月"},
+		{"lunar empty leap", map[string]any{"name": "A", "birthCalendar": "lunar", "birthLeapMonth": true}, "未填写出生日期时不能设置闰月"},
+		{"lunar leap year precision", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "2020", "birthLeapMonth": true}, "农历闰月仅支持月或日精度"},
+		{"lunar nonexistent leap", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "2024-01-01", "birthLeapMonth": true}, "该年没有闰正月"},
+		{"lunar small month day 30", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "2024-01-30"}, "农历该月没有三十日"},
+		{"lunar future", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "2099-01-01"}, "出生日期不能晚于今天"},
+		{"lunar invalid format", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "2020/01"}, "农历日期格式不正确"},
+		{"lunar out of range", map[string]any{"name": "A", "birthCalendar": "lunar", "birthDate": "0000"}, "超出支持范围"},
+		{"lunar death before birth", map[string]any{
+			"name": "A", "birthCalendar": "lunar", "birthDate": "2020-04-01", "birthLeapMonth": true, "deathDate": "2020-05-22",
+		}, "死亡日期不能早于出生日期"},
+	}
+	for _, c := range bad {
+		status, env := ts.doEnvelope("POST", "/api/v1/canvases/"+cid+"/persons", c.body)
+		if status != 400 || env.Code != 40001 || !strings.Contains(env.Message, c.want) {
+			t.Fatalf("%s: got %d %+v; want 400/40001 containing %q", c.name, status, env, c.want)
+		}
+	}
+}
+
+func TestOldMultiCanvasMigrationHTTP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old-multi.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+CREATE TABLE canvases (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE persons (
+  id TEXT PRIMARY KEY,
+  canvas_id TEXT NOT NULL REFERENCES canvases(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  avatar_url TEXT,
+  gender TEXT NOT NULL DEFAULT 'unknown' CHECK (gender IN ('male','female','unknown')),
+  birth_date TEXT,
+  death_date TEXT,
+  is_deceased INTEGER NOT NULL DEFAULT 0,
+  address TEXT,
+  occupation TEXT,
+  pos_x REAL NOT NULL DEFAULT 0,
+  pos_y REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+INSERT INTO canvases (id, name, created_at, updated_at)
+VALUES ('c-old', '旧画布', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z');
+INSERT INTO persons (id, canvas_id, name, gender, birth_date, death_date, is_deceased, pos_x, pos_y, created_at, updated_at)
+VALUES ('p-old', 'c-old', '旧人物', 'male', '1950-01', '2021-03-04', 1, 12.5, -34.75, '2025-01-01T00:00:00Z', '2025-01-02T00:00:00Z');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	ts := newTestServerAt(t, path)
+	status, code, data := ts.doJSON("GET", "/api/v1/canvases/c-old/persons/p-old", nil)
+	if status != 200 || code != 0 {
+		t.Fatalf("get migrated person: %d/%d", status, code)
+	}
+	var got personResp
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "旧人物" || got.BirthDate == nil || *got.BirthDate != "1950-01" ||
+		got.DeathDate == nil || *got.DeathDate != "2021-03-04" || !got.IsDeceased ||
+		got.BirthCalendar != "solar" || got.BirthLeapMonth || got.X != 12.5 || got.Y != -34.75 {
+		t.Fatalf("migrated person response unexpected: %+v", got)
+	}
+
+	status, code, data = ts.doJSON("PUT", "/api/v1/canvases/c-old/persons/p-old", map[string]any{
+		"name": "旧人物", "gender": "male",
+		"birthDate": "2020-04-01", "birthCalendar": "lunar", "birthLeapMonth": true,
+		"deathDate": "2021-03-04", "isDeceased": true,
+	})
+	if status != 200 || code != 0 {
+		t.Fatalf("update migrated person: %d/%d", status, code)
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.BirthCalendar != "lunar" || !got.BirthLeapMonth {
+		t.Fatalf("migrated person lunar update unexpected: %+v", got)
 	}
 }
 

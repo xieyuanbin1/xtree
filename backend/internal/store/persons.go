@@ -8,18 +8,25 @@ import (
 	"xtree/backend/internal/model"
 )
 
-const personColumns = `id, canvas_id, name, avatar_url, gender, birth_date, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at`
+const personColumns = `id, canvas_id, name, avatar_url, gender, birth_date, birth_calendar, birth_leap_month, death_date, is_deceased, address, occupation, pos_x, pos_y, created_at, updated_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
+func defaultBirthCalendar(calendar string) string {
+	if calendar == "" {
+		return "solar"
+	}
+	return calendar
+}
+
 func scanPerson(sc rowScanner) (*model.Person, error) {
 	var p model.Person
 	var avatarURL, birthDate, deathDate, address, occupation sql.NullString
-	var isDeceased int
+	var isDeceased, birthLeapMonth int
 	err := sc.Scan(
-		&p.ID, &p.CanvasID, &p.Name, &avatarURL, &p.Gender, &birthDate, &deathDate,
+		&p.ID, &p.CanvasID, &p.Name, &avatarURL, &p.Gender, &birthDate, &p.BirthCalendar, &birthLeapMonth, &deathDate,
 		&isDeceased, &address, &occupation, &p.X, &p.Y, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -27,6 +34,7 @@ func scanPerson(sc rowScanner) (*model.Person, error) {
 	}
 	p.AvatarURL = ptr(avatarURL)
 	p.BirthDate = ptr(birthDate)
+	p.BirthLeapMonth = birthLeapMonth != 0
 	p.DeathDate = ptr(deathDate)
 	p.IsDeceased = isDeceased != 0
 	p.Address = ptr(address)
@@ -36,9 +44,11 @@ func scanPerson(sc rowScanner) (*model.Person, error) {
 
 func (s *Store) CreatePerson(ctx context.Context, p *model.Person) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO persons (`+personColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		p.ID, p.CanvasID, p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate), nullStr(p.DeathDate),
-		boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation), p.X, p.Y, p.CreatedAt, p.UpdatedAt,
+		`INSERT INTO persons (`+personColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		p.ID, p.CanvasID, p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate),
+		defaultBirthCalendar(p.BirthCalendar), boolToInt(p.BirthLeapMonth),
+		nullStr(p.DeathDate), boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation),
+		p.X, p.Y, p.CreatedAt, p.UpdatedAt,
 	)
 	return err
 }
@@ -79,9 +89,11 @@ func (s *Store) ListPersons(ctx context.Context, canvasID string) ([]model.Perso
 
 func (s *Store) UpdatePerson(ctx context.Context, p *model.Person) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE persons SET name=?, avatar_url=?, gender=?, birth_date=?, death_date=?, is_deceased=?, address=?, occupation=?, updated_at=? WHERE canvas_id=? AND id=?`,
-		p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate), nullStr(p.DeathDate),
-		boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation), p.UpdatedAt, p.CanvasID, p.ID,
+		`UPDATE persons SET name=?, avatar_url=?, gender=?, birth_date=?, birth_calendar=?, birth_leap_month=?, death_date=?, is_deceased=?, address=?, occupation=?, updated_at=? WHERE canvas_id=? AND id=?`,
+		p.Name, nullStr(p.AvatarURL), p.Gender, nullStr(p.BirthDate),
+		defaultBirthCalendar(p.BirthCalendar), boolToInt(p.BirthLeapMonth),
+		nullStr(p.DeathDate), boolToInt(p.IsDeceased), nullStr(p.Address), nullStr(p.Occupation),
+		p.UpdatedAt, p.CanvasID, p.ID,
 	)
 	if err != nil {
 		return err

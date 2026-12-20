@@ -12,6 +12,7 @@ import (
 
 	"xtree/backend/internal/apperr"
 	"xtree/backend/internal/dateutil"
+	"xtree/backend/internal/lunarutil"
 	"xtree/backend/internal/model"
 	"xtree/backend/internal/store"
 )
@@ -45,10 +46,52 @@ func (s *Service) normalizePersonInput(in model.PersonInput) (*model.Person, err
 		return nil, apperr.BadRequest("工作单位不能超过100个字符")
 	}
 
-	birthDate, birthParts, err := s.optDate(in.BirthDate, "出生日期")
-	if err != nil {
-		return nil, err
+	birthCalendar := strings.TrimSpace(in.BirthCalendar)
+	if birthCalendar == "" {
+		birthCalendar = "solar"
 	}
+	if birthCalendar != "solar" && birthCalendar != "lunar" {
+		return nil, apperr.BadRequest("出生历法不合法")
+	}
+	if birthCalendar == "solar" && in.BirthLeapMonth {
+		return nil, apperr.BadRequest("公历生日不能设置闰月")
+	}
+
+	var birthDate *string
+	var birthParts *dateutil.Parts
+	var err error
+	if birthCalendar == "lunar" {
+		raw := strings.TrimSpace(in.BirthDate)
+		if raw == "" {
+			if in.BirthLeapMonth {
+				return nil, apperr.BadRequest("未填写出生日期时不能设置闰月")
+			}
+		} else {
+			d, validateErr := lunarutil.ValidateBirthDate(raw, in.BirthLeapMonth, s.now())
+			if validateErr != nil {
+				return nil, apperr.BadRequest("%s", validateErr.Error())
+			}
+			birthDate = &raw
+			if d.HasDay() {
+				solar, convertErr := lunarutil.ToSolar(d)
+				if convertErr != nil {
+					return nil, apperr.BadRequest("%s", convertErr.Error())
+				}
+				parts, parseErr := dateutil.Parse(solar)
+				if parseErr != nil {
+					return nil, apperr.BadRequest("农历日期超出支持范围")
+				}
+				// 农历日精度换算为公历后参与死亡日期先后比较。
+				birthParts = &parts
+			}
+		}
+	} else {
+		birthDate, birthParts, err = s.optDate(in.BirthDate, "出生日期")
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	deathDate, deathParts, err := s.optDate(in.DeathDate, "死亡日期")
 	if err != nil {
 		return nil, err
@@ -66,16 +109,18 @@ func (s *Service) normalizePersonInput(in model.PersonInput) (*model.Person, err
 	}
 
 	return &model.Person{
-		Name:       name,
-		AvatarURL:  trimPtr(avatarRaw),
-		Gender:     gender,
-		BirthDate:  birthDate,
-		DeathDate:  deathDate,
-		IsDeceased: isDeceased,
-		Address:    trimPtr(addressRaw),
-		Occupation: trimPtr(occupationRaw),
-		X:          in.X,
-		Y:          in.Y,
+		Name:           name,
+		AvatarURL:      trimPtr(avatarRaw),
+		Gender:         gender,
+		BirthDate:      birthDate,
+		BirthCalendar:  birthCalendar,
+		BirthLeapMonth: in.BirthLeapMonth,
+		DeathDate:      deathDate,
+		IsDeceased:     isDeceased,
+		Address:        trimPtr(addressRaw),
+		Occupation:     trimPtr(occupationRaw),
+		X:              in.X,
+		Y:              in.Y,
 	}, nil
 }
 

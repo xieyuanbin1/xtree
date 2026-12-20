@@ -12,20 +12,22 @@ type CanvasInput struct {
 }
 
 type Person struct {
-	ID         string  `json:"id"`
-	CanvasID   string  `json:"canvasId"`
-	Name       string  `json:"name"`
-	AvatarURL  *string `json:"avatarUrl"`
-	Gender     string  `json:"gender"`
-	BirthDate  *string `json:"birthDate"`
-	DeathDate  *string `json:"deathDate"`
-	IsDeceased bool    `json:"isDeceased"`
-	Address    *string `json:"address"`
-	Occupation *string `json:"occupation"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
-	CreatedAt  string  `json:"createdAt"`
-	UpdatedAt  string  `json:"updatedAt"`
+	ID             string  `json:"id"`
+	CanvasID       string  `json:"canvasId"`
+	Name           string  `json:"name"`
+	AvatarURL      *string `json:"avatarUrl"`
+	Gender         string  `json:"gender"`
+	BirthDate      *string `json:"birthDate"`
+	BirthCalendar  string  `json:"birthCalendar"`
+	BirthLeapMonth bool    `json:"birthLeapMonth"`
+	DeathDate      *string `json:"deathDate"`
+	IsDeceased     bool    `json:"isDeceased"`
+	Address        *string `json:"address"`
+	Occupation     *string `json:"occupation"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
 }
 
 type Relationship struct {
@@ -44,16 +46,18 @@ type Relationship struct {
 }
 
 type PersonInput struct {
-	Name       string  `json:"name"`
-	AvatarURL  string  `json:"avatarUrl"`
-	Gender     string  `json:"gender"`
-	BirthDate  string  `json:"birthDate"`
-	DeathDate  string  `json:"deathDate"`
-	IsDeceased bool    `json:"isDeceased"`
-	Address    string  `json:"address"`
-	Occupation string  `json:"occupation"`
-	X          float64 `json:"x"`
-	Y          float64 `json:"y"`
+	Name           string  `json:"name"`
+	AvatarURL      string  `json:"avatarUrl"`
+	Gender         string  `json:"gender"`
+	BirthDate      string  `json:"birthDate"`
+	BirthCalendar  string  `json:"birthCalendar"`
+	BirthLeapMonth bool    `json:"birthLeapMonth"`
+	DeathDate      string  `json:"deathDate"`
+	IsDeceased     bool    `json:"isDeceased"`
+	Address        string  `json:"address"`
+	Occupation     string  `json:"occupation"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
 }
 
 type PositionInput struct {

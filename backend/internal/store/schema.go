@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS persons (
   avatar_url  TEXT,
   gender      TEXT NOT NULL DEFAULT 'unknown' CHECK (gender IN ('male','female','unknown')),
   birth_date  TEXT,
+  birth_calendar TEXT NOT NULL DEFAULT 'solar' CHECK (birth_calendar IN ('solar','lunar')),
+  birth_leap_month INTEGER NOT NULL DEFAULT 0,
   death_date  TEXT,
   is_deceased INTEGER NOT NULL DEFAULT 0,
   address     TEXT,

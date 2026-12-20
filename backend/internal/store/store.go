@@ -51,6 +51,10 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := migratePersonColumns(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
 }
 
@@ -85,6 +89,30 @@ func columnExists(db *sql.DB, table, column string) (bool, error) {
 		}
 	}
 	return false, rows.Err()
+}
+
+func migratePersonColumns(db *sql.DB) error {
+	birthCalendarColumn := `ALTER TABLE persons ADD COLUMN birth_calendar TEXT NOT NULL DEFAULT 'solar' CHECK (birth_calendar IN ('solar','lunar'))`
+	birthLeapMonthColumn := `ALTER TABLE persons ADD COLUMN birth_leap_month INTEGER NOT NULL DEFAULT 0`
+	hasCalendar, err := columnExists(db, "persons", "birth_calendar")
+	if err != nil {
+		return err
+	}
+	if !hasCalendar {
+		if _, err := db.Exec(birthCalendarColumn); err != nil {
+			return err
+		}
+	}
+	hasLeapMonth, err := columnExists(db, "persons", "birth_leap_month")
+	if err != nil {
+		return err
+	}
+	if !hasLeapMonth {
+		if _, err := db.Exec(birthLeapMonthColumn); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func needsMigration(db *sql.DB) (bool, error) {
