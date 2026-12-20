@@ -30,6 +30,8 @@ function sameCardData(a: Person, b: Person): boolean {
     a.avatarUrl === b.avatarUrl &&
     a.gender === b.gender &&
     a.birthDate === b.birthDate &&
+    a.birthCalendar === b.birthCalendar &&
+    a.birthLeapMonth === b.birthLeapMonth &&
     a.deathDate === b.deathDate &&
     a.isDeceased === b.isDeceased &&
     a.address === b.address &&

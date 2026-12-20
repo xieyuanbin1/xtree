@@ -3,9 +3,12 @@ import { useReactFlow } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
 import type { BirthCalendar, Gender, Person, Relationship } from '../types'
 import { calcAgeText, isValidPartialDate } from '../utils/dates'
+import { getBirthDateError } from '../utils/birthDate'
+import { formatBirthDateDisplay } from '../utils/lunar'
 import { isCompleteValid } from '../utils/partialDate'
 import { validateAvatarFile } from '../utils/avatar'
 import DefaultAvatar from '../assets/defaultAvatar'
+import BirthDateInput from './BirthDateInput'
 import ConfirmDialog from './ConfirmDialog'
 import PartialDateInput from './PartialDateInput'
 import RelationshipDialog from './RelationshipDialog'
@@ -262,8 +265,13 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
       setError('请输入姓名')
       return
     }
-    if (!isCompleteValid(form.birthDate)) {
-      setError('出生日期格式不正确')
+    const birthError = getBirthDateError(
+      form.birthDate,
+      form.birthCalendar,
+      form.birthLeapMonth,
+    )
+    if (birthError) {
+      setError(birthError)
       return
     }
     if (!isCompleteValid(form.deathDate)) {
@@ -461,10 +469,18 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 <option value="unknown">未知</option>
               </select>
             </div>
-            <PartialDateInput
+            <BirthDateInput
               label="出生日期"
               value={form.birthDate}
-              onChange={(value) => patchForm({ birthDate: value })}
+              calendar={form.birthCalendar}
+              leapMonth={form.birthLeapMonth}
+              onChange={(next) =>
+                patchForm({
+                  birthDate: next.birthDate,
+                  birthCalendar: next.birthCalendar,
+                  birthLeapMonth: next.birthLeapMonth,
+                })
+              }
             />
             <PartialDateInput
               label="死亡日期"
@@ -557,7 +573,7 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
               </div>
               <div className="detail-row">
                 <dt>出生日期</dt>
-                <dd>{displayValue(person.birthDate)}</dd>
+                <dd>{formatBirthDateDisplay(person)}</dd>
               </div>
               <div className="detail-row">
                 <dt>死亡日期</dt>

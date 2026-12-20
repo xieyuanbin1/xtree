@@ -1,8 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useGraphStore } from '../store/useGraphStore'
-import type { Gender, Person } from '../types'
+import type { BirthCalendar, Gender, Person } from '../types'
 import { validateAvatarFile } from '../utils/avatar'
+import { getBirthDateError } from '../utils/birthDate'
 import DefaultAvatar from '../assets/defaultAvatar'
+import BirthDateInput from './BirthDateInput'
 import Modal from './Modal'
 
 interface Props {
@@ -18,6 +20,9 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
 
   const [name, setName] = useState('')
   const [gender, setGender] = useState<Gender>('unknown')
+  const [birthDate, setBirthDate] = useState('')
+  const [birthCalendar, setBirthCalendar] = useState<BirthCalendar>('solar')
+  const [birthLeapMonth, setBirthLeapMonth] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState('')
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -59,6 +64,11 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
       setError('头像上传中，请稍候')
       return
     }
+    const birthError = getBirthDateError(birthDate, birthCalendar, birthLeapMonth)
+    if (birthError) {
+      setError(birthError)
+      return
+    }
     submittingRef.current = true
     setSubmitting(true)
     setError(null)
@@ -67,9 +77,9 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
         name: trimmed,
         avatarUrl,
         gender,
-        birthDate: '',
-        birthCalendar: 'solar',
-        birthLeapMonth: false,
+        birthDate,
+        birthCalendar,
+        birthLeapMonth,
         deathDate: '',
         isDeceased: false,
         address: '',
@@ -119,6 +129,16 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
               <option value="unknown">未知</option>
             </select>
           </div>
+          <BirthDateInput
+            value={birthDate}
+            calendar={birthCalendar}
+            leapMonth={birthLeapMonth}
+            onChange={(next) => {
+              setBirthDate(next.birthDate)
+              setBirthCalendar(next.birthCalendar)
+              setBirthLeapMonth(next.birthLeapMonth)
+            }}
+          />
           <div className="form-field">
             <span className="form-label">头像（可选）</span>
             <div className="avatar-editor">

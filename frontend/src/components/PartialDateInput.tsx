@@ -12,6 +12,8 @@ interface Props {
   onChange: (value: string) => void
   label?: string
   hint?: string
+  ariaLabel?: string
+  bare?: boolean
 }
 
 interface InputState {
@@ -19,7 +21,14 @@ interface InputState {
   sourceValue: string
 }
 
-export default function PartialDateInput({ value, onChange, label, hint }: Props) {
+export default function PartialDateInput({
+  value,
+  onChange,
+  label,
+  hint,
+  ariaLabel,
+  bare = false,
+}: Props) {
   const hintId = useId()
   // Lazy initialization ensures the first paint already shows an existing date.
   const [state, setState] = useState<InputState>(() => ({
@@ -81,15 +90,14 @@ export default function PartialDateInput({ value, onChange, label, hint }: Props
     )
   }
 
-  const groupLabel = label ?? '日期'
+  const groupLabel = ariaLabel ?? label ?? '日期'
   const showYear = precision !== 'none'
   const showMonth = precision === 'month' || precision === 'day'
   const showDay = precision === 'day'
   const invalid = value !== '' && !isValidPartialDate(value)
 
-  return (
-    <div className="form-field partial-date-field">
-      {label && <span className="form-label">{label}</span>}
+  const content = (
+    <>
       <div
         className="partial-date"
         role="group"
@@ -157,6 +165,15 @@ export default function PartialDateInput({ value, onChange, label, hint }: Props
           日期格式不完整或无效，请补全或重新选择
         </span>
       )}
+    </>
+  )
+
+  if (bare) return content
+
+  return (
+    <div className="form-field partial-date-field">
+      {label && <span className="form-label">{label}</span>}
+      {content}
     </div>
   )
 }

@@ -736,6 +736,113 @@ button {
   color: var(--color-danger-strong);
 }
 
+/* Birth date input (solar/lunar toggle) */
+.birth-date-input {
+  gap: 8px;
+}
+
+.calendar-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.calendar-toggle button {
+  min-width: 56px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.calendar-toggle button:hover:not(.active) {
+  background: var(--color-surface-active);
+  color: var(--color-text);
+}
+
+.calendar-toggle button:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: var(--focus-ring);
+}
+
+.calendar-toggle button.active {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.calendar-toggle button:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.birth-date-input .lunar-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lunar-fields select,
+.lunar-fields input {
+  min-width: 0;
+}
+
+.lunar-fields .lunar-precision {
+  flex: 1 1 108px;
+}
+
+.lunar-fields .lunar-year {
+  flex: 0 0 auto;
+  width: 72px;
+  padding: 0 6px;
+  text-align: center;
+}
+
+.lunar-fields .lunar-month,
+.lunar-fields .lunar-day {
+  flex: 1 1 92px;
+}
+
+.lunar-fields input[aria-invalid='true'],
+.lunar-fields select[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.leap-month-toggle {
+  align-self: flex-start;
+}
+
+.leap-month-toggle input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.birth-date-input .date-preview {
+  color: var(--color-text-secondary);
+}
+
+.birth-date-warning {
+  color: var(--color-danger-strong);
+}
+
+.birth-date-error {
+  color: var(--color-danger-strong);
+}
+
 /* Avatar editor */
 .avatar-editor {
   display: flex;
@@ -1239,6 +1346,10 @@ button {
   .edge-action-bar {
     top: 8px;
     max-width: calc(100% - 32px);
+  }
+
+  .lunar-fields .lunar-precision {
+    flex-basis: 100%;
   }
 }
 
