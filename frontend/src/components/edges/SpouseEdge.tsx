@@ -30,20 +30,16 @@ export default function SpouseEdge({ id, source, target, data }: EdgeProps) {
 
   return (
     <g>
-      <line
-        x1={line.x1}
-        y1={line.y1}
-        x2={line.x2}
-        y2={line.y2}
+      <path
+        d={line.path}
+        fill="none"
         stroke="transparent"
         strokeWidth={14}
         style={{ pointerEvents: 'stroke' }}
       />
-      <line
-        x1={line.x1}
-        y1={line.y1}
-        x2={line.x2}
-        y2={line.y2}
+      <path
+        d={line.path}
+        fill="none"
         className={className}
         strokeWidth={selected ? 3 : 2}
       />

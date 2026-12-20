@@ -55,7 +55,7 @@ export default function FamilyEdge({ id, data }: EdgeProps) {
     .filter(Boolean)
     .join(' ')
   const strokeWidth = selected ? 2.5 : 1.5
-  const paths = [geometry.trunk, geometry.bus, ...geometry.branches]
+  const paths = geometry.paths
 
   return (
     <g>
