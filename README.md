@@ -58,6 +58,7 @@
 │   ├── vite.config.ts            # 开发代理 /api、/uploads → http://localhost:8080
 │   └── package.json
 ├── docs/
+│   ├── backlog.md                # 待完善事项清单（优先级、方案与验收标准）
 │   ├── requirements.md           # 需求文档
 │   └── superpowers/
 │       ├── plans/                # 实施计划
