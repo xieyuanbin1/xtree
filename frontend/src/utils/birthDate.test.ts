@@ -207,7 +207,7 @@ describe('switchBirthCalendar', () => {
       birthDate: '',
       birthCalendar: 'lunar',
       birthLeapMonth: false,
-      warning: true,
+      warning: false,
     })
     expect(
       switchBirthCalendar(
@@ -265,7 +265,7 @@ describe('switchBirthCalendar', () => {
       birthDate: '',
       birthCalendar: 'solar',
       birthLeapMonth: false,
-      warning: true,
+      warning: false,
     })
   })
 

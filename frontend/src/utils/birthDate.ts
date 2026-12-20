@@ -130,6 +130,15 @@ export function switchBirthCalendar(
     return { ...current, warning: false }
   }
 
+  if (current.birthDate === '') {
+    return {
+      birthDate: '',
+      birthCalendar: target,
+      birthLeapMonth: false,
+      warning: false,
+    }
+  }
+
   if (target === 'lunar') {
     if (
       current.birthDate &&
