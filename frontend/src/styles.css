@@ -17,6 +17,12 @@
   --color-surface-muted: #f3f5f8;
   --color-surface-active: #e9edf3;
   --color-surface-deceased: #f1f2f4;
+  --color-gender-male: #3b82f6;
+  --color-gender-female: #ec4899;
+  --color-gender-unknown: #cbd5e1;
+  --color-gender-male-deceased: #9fb6d6;
+  --color-gender-female-deceased: #d8a7b8;
+  --color-gender-unknown-deceased: #d1d5db;
   --color-avatar-bg: #e6e9ef;
   --color-danger: #d92d20;
   --color-danger-strong: #b42318;
@@ -316,15 +322,39 @@ button {
   box-shadow: var(--shadow-card-active);
 }
 
+.person-card.gender-male {
+  border-color: var(--color-gender-male);
+}
+
+.person-card.gender-female {
+  border-color: var(--color-gender-female);
+}
+
+.person-card.gender-unknown {
+  border-color: var(--color-gender-unknown);
+}
+
 .person-card.selected {
-  border-color: var(--color-primary);
   box-shadow:
-    var(--focus-ring),
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-primary),
     var(--shadow-card);
 }
 
 .person-card.deceased {
   background: var(--color-surface-deceased);
+}
+
+.person-card.deceased.gender-male {
+  border-color: var(--color-gender-male-deceased);
+}
+
+.person-card.deceased.gender-female {
+  border-color: var(--color-gender-female-deceased);
+}
+
+.person-card.deceased.gender-unknown {
+  border-color: var(--color-gender-unknown-deceased);
 }
 
 .person-card.deceased .person-avatar,
@@ -463,7 +493,7 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  max-width: min(600px, calc(100% - 32px));
+  max-width: min(720px, calc(100% - 32px));
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -500,6 +530,29 @@ button {
   background: var(--color-surface-deceased);
   filter: grayscale(1);
   opacity: 0.72;
+}
+
+.legend-card-male,
+.legend-card-female,
+.legend-card-unknown {
+  width: 16px;
+  height: 18px;
+  border-width: 2px;
+  background: var(--color-surface);
+  filter: none;
+  opacity: 1;
+}
+
+.legend-card-male {
+  border-color: var(--color-gender-male);
+}
+
+.legend-card-female {
+  border-color: var(--color-gender-female);
+}
+
+.legend-card-unknown {
+  border-color: var(--color-gender-unknown);
 }
 
 /* Empty state */

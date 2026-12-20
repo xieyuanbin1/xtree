@@ -32,7 +32,7 @@ export default function PersonCardNode({
 
   return (
     <div
-      className={`person-card ${isDeceased ? 'deceased' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
+      className={`person-card gender-${gender} ${isDeceased ? 'deceased' : ''} ${selected ? 'selected' : ''} ${dragging ? 'dragging' : ''}`}
       role="group"
       aria-label={label}
     >

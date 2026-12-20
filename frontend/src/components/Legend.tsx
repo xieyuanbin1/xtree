@@ -27,6 +27,18 @@ export default function Legend() {
         <span>养父母子女</span>
       </div>
       <div className="legend-item">
+        <span className="legend-card legend-card-male" aria-hidden="true" />
+        <span>男</span>
+      </div>
+      <div className="legend-item">
+        <span className="legend-card legend-card-female" aria-hidden="true" />
+        <span>女</span>
+      </div>
+      <div className="legend-item">
+        <span className="legend-card legend-card-unknown" aria-hidden="true" />
+        <span>未知</span>
+      </div>
+      <div className="legend-item">
         <span className="legend-card" aria-hidden="true" />
         <span>已故</span>
       </div>
