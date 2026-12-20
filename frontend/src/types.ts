@@ -2,6 +2,7 @@ export type Gender = 'male' | 'female' | 'unknown'
 export type ParentType = 'biological' | 'adoptive'
 export type ParentRole = 'father' | 'mother'
 export type RelationType = 'spouse' | 'parent_child'
+export type BirthCalendar = 'solar' | 'lunar'
 
 export interface Canvas {
   id: string
@@ -21,6 +22,8 @@ export interface Person {
   avatarUrl: string | null
   gender: Gender
   birthDate: string | null
+  birthCalendar: BirthCalendar
+  birthLeapMonth: boolean
   deathDate: string | null
   isDeceased: boolean
   address: string | null
@@ -56,6 +59,8 @@ export interface PersonInput {
   avatarUrl: string
   gender: Gender
   birthDate: string
+  birthCalendar: BirthCalendar
+  birthLeapMonth: boolean
   deathDate: string
   isDeceased: boolean
   address: string

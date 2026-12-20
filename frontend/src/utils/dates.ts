@@ -1,3 +1,6 @@
+import type { BirthCalendar } from '../types'
+import { calcLunarAgeText } from './lunar'
+
 interface Parts {
   year: number
   month: number
@@ -72,7 +75,12 @@ export function calcAgeText(
   deathDate: string | null,
   isDeceased: boolean,
   now: Date = new Date(),
+  birthCalendar: BirthCalendar = 'solar',
+  birthLeapMonth = false,
 ): string {
+  if (birthCalendar === 'lunar') {
+    return calcLunarAgeText(birthDate, birthLeapMonth, deathDate, isDeceased, now)
+  }
   const birth = birthDate ? parsePartialDate(birthDate) : null
   if (!birth || birth.precision !== 'day') return '—'
   if (isDeceased) {

@@ -68,6 +68,8 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
         avatarUrl,
         gender,
         birthDate: '',
+        birthCalendar: 'solar',
+        birthLeapMonth: false,
         deathDate: '',
         isDeceased: false,
         address: '',

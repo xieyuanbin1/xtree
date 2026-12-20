@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@xyflow/react": "^13.1.0",
+    "lunar-javascript": "^1.7.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

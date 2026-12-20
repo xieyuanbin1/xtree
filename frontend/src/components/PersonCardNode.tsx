@@ -21,8 +21,13 @@ export default function PersonCardNode({
 }: NodeProps<PersonNode>) {
   const selected = useGraphStore((s) => s.selectedPersonId === id)
   const { person } = data
-  const { name, avatarUrl, gender, birthDate, deathDate, isDeceased } = person
-  const ageText = calcAgeText(birthDate, deathDate, isDeceased)
+  const {
+    name, avatarUrl, gender, birthDate, deathDate, isDeceased,
+    birthCalendar, birthLeapMonth,
+  } = person
+  const ageText = calcAgeText(
+    birthDate, deathDate, isDeceased, undefined, birthCalendar, birthLeapMonth,
+  )
   const label = `${name}，${GENDER_LABEL[gender]}，${ageText}${isDeceased ? '，已故' : ''}`
 
   return (

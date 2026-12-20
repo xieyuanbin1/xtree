@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
-import type { Gender, Person, Relationship } from '../types'
+import type { BirthCalendar, Gender, Person, Relationship } from '../types'
 import { calcAgeText, isValidPartialDate } from '../utils/dates'
 import { isCompleteValid } from '../utils/partialDate'
 import { validateAvatarFile } from '../utils/avatar'
@@ -44,6 +44,8 @@ interface EditForm {
   gender: Gender
   avatarUrl: string
   birthDate: string
+  birthCalendar: BirthCalendar
+  birthLeapMonth: boolean
   deathDate: string
   isDeceased: boolean
   address: string
@@ -56,6 +58,8 @@ function formFromPerson(person: Person): EditForm {
     gender: person.gender,
     avatarUrl: person.avatarUrl ?? '',
     birthDate: person.birthDate ?? '',
+    birthCalendar: person.birthCalendar ?? 'solar',
+    birthLeapMonth: person.birthLeapMonth ?? false,
     deathDate: person.deathDate ?? '',
     isDeceased: person.isDeceased,
     address: person.address ?? '',
@@ -283,6 +287,8 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
         avatarUrl: form.avatarUrl,
         gender: form.gender,
         birthDate: form.birthDate,
+        birthCalendar: form.birthCalendar,
+        birthLeapMonth: form.birthLeapMonth,
         deathDate,
         isDeceased,
         address: form.address,
@@ -357,7 +363,14 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
 
   const deathDateValid = editing && form ? isValidPartialDate(form.deathDate) : false
   const deceased = editing && form ? form.isDeceased || deathDateValid : person.isDeceased
-  const ageText = calcAgeText(person.birthDate, person.deathDate, person.isDeceased)
+  const ageText = calcAgeText(
+    person.birthDate,
+    person.deathDate,
+    person.isDeceased,
+    undefined,
+    person.birthCalendar,
+    person.birthLeapMonth,
+  )
 
   return (
     <aside className="drawer" role="complementary" aria-label="人物详情">
