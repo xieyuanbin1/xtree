@@ -1,6 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import type { Person } from '../types'
-import { useGraphStore } from '../store/useGraphStore'
 import { calcAgeText } from '../utils/dates'
 import DefaultAvatar from '../assets/defaultAvatar'
 
@@ -14,12 +13,11 @@ const GENDER_LABEL: Record<Person['gender'], string> = {
 }
 
 export default function PersonCardNode({
-  id,
   data,
   isConnectable,
+  selected,
   dragging,
 }: NodeProps<PersonNode>) {
-  const selected = useGraphStore((s) => s.selectedPersonId === id)
   const { person } = data
   const {
     name, avatarUrl, gender, birthDate, deathDate, isDeceased,

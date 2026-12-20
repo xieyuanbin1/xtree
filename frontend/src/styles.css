@@ -292,6 +292,23 @@ button {
   background: var(--color-bg);
 }
 
+.react-flow__pane.selection,
+.react-flow__pane.selection::before {
+  cursor: crosshair;
+}
+
+.react-flow__selection {
+  background: rgba(47, 111, 237, 0.08);
+  border: 1px dashed var(--color-primary);
+}
+
+/* Card highlights and the multi-select action bar already show selection;
+   React Flow's selection wrapper would otherwise cover selected cards and
+   block clicks on them. */
+.react-flow__nodesselection {
+  display: none;
+}
+
 .react-flow__node:has(.person-card.selected) {
   z-index: 10 !important;
 }
@@ -339,6 +356,14 @@ button {
     0 0 0 2px var(--color-surface),
     0 0 0 4px var(--color-primary),
     var(--shadow-card);
+}
+
+.person-card.selected.dragging,
+.react-flow__node.dragging .person-card.selected {
+  box-shadow:
+    0 0 0 2px var(--color-surface),
+    0 0 0 4px var(--color-primary),
+    var(--shadow-card-active);
 }
 
 .person-card.deceased {
@@ -541,6 +566,10 @@ button {
   background: var(--color-surface);
   filter: none;
   opacity: 1;
+}
+
+.legend-hint {
+  color: var(--color-text-muted);
 }
 
 .legend-card-male {
@@ -1328,6 +1357,10 @@ button {
 }
 
 /* Selected edge floating action bar */
+.selection-action-bar .edge-action-label {
+  color: var(--color-text);
+}
+
 .edge-action-bar {
   position: absolute;
   top: 12px;

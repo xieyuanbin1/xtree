@@ -11,6 +11,7 @@ interface GraphState {
   persons: Record<string, Person>
   relationships: Record<string, Relationship>
   selectedPersonId: string | null
+  selectedPersonIds: string[]
   selectedEdgeId: string | null
   drawerOpen: boolean
   loading: boolean
@@ -25,10 +26,12 @@ interface GraphState {
   deleteCanvas: (id: string) => Promise<void>
   showToast: (msg: string) => void
   selectPerson: (id: string | null) => void
+  setSelectedPersonIds: (ids: string[]) => void
   closeDrawer: () => void
   selectEdge: (edgeId: string | null) => void
   clearSelection: () => void
   movePersonLocal: (id: string, x: number, y: number) => void
+  movePersonsLocal: (moves: Array<{ id: string; x: number; y: number }>) => void
   savePersonPosition: (id: string, prev: { x: number; y: number }) => Promise<void>
   createPerson: (input: PersonInput) => Promise<Person>
   updatePerson: (id: string, input: PersonInput) => Promise<Person>
@@ -76,6 +79,7 @@ function emptyGraphState() {
     persons: {} as Record<string, Person>,
     relationships: {} as Record<string, Relationship>,
     selectedPersonId: null,
+    selectedPersonIds: [] as string[],
     selectedEdgeId: null,
     drawerOpen: false,
   }
@@ -92,6 +96,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   persons: {},
   relationships: {},
   selectedPersonId: null,
+  selectedPersonIds: [],
   selectedEdgeId: null,
   drawerOpen: false,
   loading: true,
@@ -237,26 +242,64 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   selectPerson: (id) => {
     if (id === null) {
-      set({ selectedPersonId: null, drawerOpen: false })
+      set({ selectedPersonId: null, selectedPersonIds: [], drawerOpen: false })
       return
     }
-    set({ selectedPersonId: id, drawerOpen: true, selectedEdgeId: null })
+    set({
+      selectedPersonId: id,
+      selectedPersonIds: [id],
+      drawerOpen: true,
+      selectedEdgeId: null,
+    })
   },
 
-  closeDrawer: () => set({ drawerOpen: false, selectedPersonId: null }),
+  setSelectedPersonIds: (ids) => {
+    set((s) => {
+      const normalized: string[] = []
+      const seen = new Set<string>()
+      for (const id of ids) {
+        if (seen.has(id) || !s.persons[id]) continue
+        seen.add(id)
+        normalized.push(id)
+      }
+      const same =
+        normalized.length === s.selectedPersonIds.length &&
+        normalized.every((id) => s.selectedPersonIds.includes(id))
+      if (same) return s
+      const keepFocus =
+        normalized.length === 1 &&
+        s.drawerOpen &&
+        s.selectedPersonId === normalized[0]
+      return {
+        selectedPersonIds: normalized,
+        selectedPersonId: keepFocus ? s.selectedPersonId : null,
+        drawerOpen: keepFocus,
+        selectedEdgeId: normalized.length > 0 ? null : s.selectedEdgeId,
+      }
+    })
+  },
+
+  closeDrawer: () =>
+    set({ drawerOpen: false, selectedPersonId: null, selectedPersonIds: [] }),
 
   selectEdge: (edgeId) => {
     if (edgeId === null) {
       set({ selectedEdgeId: null })
       return
     }
-    set({ selectedEdgeId: edgeId, drawerOpen: false, selectedPersonId: null })
+    set({
+      selectedEdgeId: edgeId,
+      drawerOpen: false,
+      selectedPersonId: null,
+      selectedPersonIds: [],
+    })
   },
 
   clearSelection: () => {
     set((s) => {
       if (
         s.selectedPersonId === null &&
+        s.selectedPersonIds.length === 0 &&
         s.selectedEdgeId === null &&
         !s.drawerOpen
       ) {
@@ -264,6 +307,7 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       }
       return {
         selectedPersonId: null,
+        selectedPersonIds: [],
         selectedEdgeId: null,
         drawerOpen: false,
       }
@@ -275,6 +319,22 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       const person = s.persons[id]
       if (!person) return s
       return { persons: { ...s.persons, [id]: { ...person, x, y } } }
+    })
+  },
+
+  movePersonsLocal: (moves) => {
+    if (moves.length === 0) return
+    set((s) => {
+      let changed = false
+      const persons = { ...s.persons }
+      for (const move of moves) {
+        const person = persons[move.id]
+        if (!person) continue
+        if (person.x === move.x && person.y === move.y) continue
+        persons[move.id] = { ...person, x: move.x, y: move.y }
+        changed = true
+      }
+      return changed ? { persons } : s
     })
   },
 
@@ -368,10 +428,14 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
         relationships[rid] = r
       }
       const selectedRemoved = s.selectedPersonId === id
+      const selectedPersonIds = s.selectedPersonIds.includes(id)
+        ? s.selectedPersonIds.filter((pid) => pid !== id)
+        : s.selectedPersonIds
       return {
         persons,
         relationships,
         selectedPersonId: selectedRemoved ? null : s.selectedPersonId,
+        selectedPersonIds,
         drawerOpen: selectedRemoved ? false : s.drawerOpen,
         selectedEdgeId: removedEdge ? null : s.selectedEdgeId,
       }

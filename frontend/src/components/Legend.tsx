@@ -42,6 +42,12 @@ export default function Legend() {
         <span className="legend-card" aria-hidden="true" />
         <span>已故</span>
       </div>
+      <div
+        className="legend-item legend-hint"
+        title="按住 Shift 拖拽空白处框选多张卡片，选中后拖动任一卡片可整体移动"
+      >
+        <span>Shift + 拖拽框选</span>
+      </div>
     </div>
   )
 }

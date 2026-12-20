@@ -11,6 +11,7 @@ import {
   type OnConnect,
   type OnNodesChange,
   type OnNodeDrag,
+  type OnSelectionChangeFunc,
 } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
 import type { Person } from '../types'
@@ -41,14 +42,15 @@ function sameCardData(a: Person, b: Person): boolean {
   )
 }
 
-function createPersonNode(person: Person): PersonNode {
+function createPersonNode(person: Person, selected: boolean): PersonNode {
   return {
     id: person.id,
     type: 'person',
     position: { x: person.x, y: person.y },
     data: { person },
     draggable: true,
-    selectable: false,
+    selectable: true,
+    selected,
   }
 }
 
@@ -61,9 +63,11 @@ function createPersonNode(person: Person): PersonNode {
 function reconcileNodes(
   prev: PersonNode[],
   persons: Record<string, Person>,
+  selectedPersonIds: string[],
 ): PersonNode[] {
   const next: PersonNode[] = []
   const seen = new Set<string>()
+  const selectedIds = new Set(selectedPersonIds)
   let changed = false
 
   for (const node of prev) {
@@ -76,7 +80,9 @@ function reconcileNodes(
     const positionChanged =
       node.position.x !== person.x || node.position.y !== person.y
     const dataChanged = !sameCardData(node.data.person, person)
-    if (!positionChanged && !dataChanged) {
+    const selected = selectedIds.has(node.id)
+    const selectedChanged = Boolean(node.selected) !== selected
+    if (!positionChanged && !dataChanged && !selectedChanged) {
       next.push(node)
       continue
     }
@@ -87,13 +93,14 @@ function reconcileNodes(
         ? { x: person.x, y: person.y }
         : node.position,
       data: dataChanged ? { ...node.data, person } : node.data,
+      selected: selectedChanged ? selected : node.selected,
     })
   }
 
   for (const person of Object.values(persons)) {
     if (seen.has(person.id)) continue
     changed = true
-    next.push(createPersonNode(person))
+    next.push(createPersonNode(person, selectedIds.has(person.id)))
   }
 
   return changed ? next : prev
@@ -109,12 +116,14 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   const hasPersons = useGraphStore((s) => Object.keys(s.persons).length > 0)
   const relationships = useGraphStore((s) => s.relationships)
   const loading = useGraphStore((s) => s.loading)
-  const movePersonLocal = useGraphStore((s) => s.movePersonLocal)
+  const movePersonsLocal = useGraphStore((s) => s.movePersonsLocal)
   const savePersonPosition = useGraphStore((s) => s.savePersonPosition)
   const selectPerson = useGraphStore((s) => s.selectPerson)
+  const setSelectedPersonIds = useGraphStore((s) => s.setSelectedPersonIds)
   const selectEdge = useGraphStore((s) => s.selectEdge)
   const clearSelection = useGraphStore((s) => s.clearSelection)
   const selectedEdgeId = useGraphStore((s) => s.selectedEdgeId)
+  const selectedPersonCount = useGraphStore((s) => s.selectedPersonIds.length)
   const deleteRelationship = useGraphStore((s) => s.deleteRelationship)
   const showToast = useGraphStore((s) => s.showToast)
 
@@ -131,18 +140,24 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
     ? Boolean(relationships[selectedSpouseRelId])
     : false
 
-  const [nodes, setNodes] = useState<PersonNode[]>(() =>
-    reconcileNodes([], useGraphStore.getState().persons),
-  )
+  const [nodes, setNodes] = useState<PersonNode[]>(() => {
+    const state = useGraphStore.getState()
+    return reconcileNodes([], state.persons, state.selectedPersonIds)
+  })
 
-  // Keep local node state in sync with store persons (add/remove/data/position).
-  // Position changes driven by drag already match the local node, so this is a
-  // cheap no-op while dragging.
+  // Keep local node state in sync with store persons (add/remove/data/position)
+  // and selection (programmatic focus/clear). Position changes driven by drag
+  // already match the local node, so this is a cheap no-op while dragging.
   useEffect(
     () =>
       useGraphStore.subscribe((state, prevState) => {
-        if (state.persons !== prevState.persons) {
-          setNodes((prev) => reconcileNodes(prev, state.persons))
+        if (
+          state.persons !== prevState.persons ||
+          state.selectedPersonIds !== prevState.selectedPersonIds
+        ) {
+          setNodes((prev) =>
+            reconcileNodes(prev, state.persons, state.selectedPersonIds),
+          )
         }
       }),
     [],
@@ -151,13 +166,19 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
   const onNodesChange: OnNodesChange<PersonNode> = useCallback(
     (changes) => {
       setNodes((prev) => changes.applyTo(prev))
+      const moves: Array<{ id: string; x: number; y: number }> = []
       for (const change of changes.getByType('position')) {
         if (change.position) {
-          movePersonLocal(change.id, change.position.x, change.position.y)
+          moves.push({
+            id: change.id,
+            x: change.position.x,
+            y: change.position.y,
+          })
         }
       }
+      if (moves.length > 0) movePersonsLocal(moves)
     },
-    [movePersonLocal],
+    [movePersonsLocal],
   )
 
   const edges = useMemo<Edge[]>(() => {
@@ -191,29 +212,59 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
     return list
   }, [relationships])
 
-  const onNodeDragStart: OnNodeDrag = useCallback((_event, node) => {
-    dragOriginsRef.current[node.id] = { x: node.position.x, y: node.position.y }
+  const onNodeDragStart: OnNodeDrag = useCallback((_event, node, nodes) => {
+    const dragged = nodes && nodes.length > 0 ? nodes : [node]
+    dragOriginsRef.current = {}
+    for (const draggedNode of dragged) {
+      dragOriginsRef.current[draggedNode.id] = {
+        x: draggedNode.position.x,
+        y: draggedNode.position.y,
+      }
+    }
   }, [])
 
   const onNodeDragStop: OnNodeDrag = useCallback(
-    (_event, node) => {
-      const origin = dragOriginsRef.current[node.id]
-      delete dragOriginsRef.current[node.id]
-      // No drag origin means this was not a drag (e.g. a plain click); don't save.
-      if (!origin) return
-      // The origin may never have been persisted (e.g. an earlier save failed),
-      // so always persist the final position even if it equals the origin.
-      movePersonLocal(node.id, node.position.x, node.position.y)
-      void savePersonPosition(node.id, origin)
+    (_event, node, nodes) => {
+      const origins = dragOriginsRef.current
+      dragOriginsRef.current = {}
+      const dragged = nodes && nodes.length > 0 ? nodes : [node]
+      const finalById = new Map(
+        dragged.map((draggedNode) => [draggedNode.id, draggedNode.position]),
+      )
+      const moves: Array<{ id: string; x: number; y: number }> = []
+      const toSave: Array<{ id: string; origin: { x: number; y: number } }> = []
+      for (const [id, origin] of Object.entries(origins)) {
+        const final = finalById.get(id) ?? useGraphStore.getState().persons[id]
+        if (!final) continue
+        moves.push({ id, x: final.x, y: final.y })
+        toSave.push({ id, origin })
+      }
+      if (moves.length === 0) return
+      // Commit all final positions before saving so savePersonPosition always
+      // reads the same coordinates for each dragged card.
+      movePersonsLocal(moves)
+      for (const { id, origin } of toSave) {
+        // The origin may never have been persisted (e.g. an earlier save
+        // failed), so always persist the final position even if unchanged.
+        void savePersonPosition(id, origin)
+      }
     },
-    [movePersonLocal, savePersonPosition],
+    [movePersonsLocal, savePersonPosition],
   )
 
   const onNodeClick: NodeMouseHandler = useCallback(
-    (_event, node) => {
+    (event, node) => {
+      if (event.shiftKey || event.metaKey || event.ctrlKey) return
       selectPerson(node.id)
     },
     [selectPerson],
+  )
+
+  const onSelectionChange: OnSelectionChangeFunc<PersonNode, Edge> = useCallback(
+    ({ nodes: selectedNodes }) => {
+      setSelectedPersonIds(selectedNodes.map((node) => node.id))
+    },
+    [setSelectedPersonIds],
   )
 
   const onPaneClick = useCallback(() => {
@@ -305,11 +356,14 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
           fitView
           zoomOnDoubleClick={false}
           deleteKeyCode={null}
+          selectionKeyCode="Shift"
+          multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
           proOptions={{ hideAttribution: true }}
           onNodesChange={onNodesChange}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={onNodeClick}
+          onSelectionChange={onSelectionChange}
           onPaneClick={onPaneClick}
           onEdgeClick={onEdgeClick}
           onConnect={handleConnect}
@@ -325,6 +379,16 @@ export default function Canvas({ onPaneDoubleClick, onConnectPair }: Props) {
               onClick={() => setPendingDeleteRelId(selectedSpouseRelId)}
             >
               删除连线
+            </button>
+          </div>
+        )}
+        {selectedPersonCount > 1 && (
+          <div className="edge-action-bar selection-action-bar" role="toolbar" aria-label="多选操作">
+            <span className="edge-action-label">
+              已选中 {selectedPersonCount} 个人物 · 拖动任一卡片可整体移动
+            </span>
+            <button type="button" className="btn btn-sm" onClick={clearSelection}>
+              取消选择
             </button>
           </div>
         )}

@@ -152,6 +152,7 @@ beforeEach(() => {
     persons: {},
     relationships: {},
     selectedPersonId: null,
+    selectedPersonIds: [],
     selectedEdgeId: null,
     drawerOpen: false,
     loading: false,
@@ -378,6 +379,7 @@ describe('switchCanvas', () => {
     useGraphStore.setState({
       canvases: [canvasA, canvasB],
       selectedPersonId: 'p1',
+      selectedPersonIds: ['p1'],
       selectedEdgeId: 'r1',
       drawerOpen: true,
     })
@@ -391,6 +393,7 @@ describe('switchCanvas', () => {
     expect(state.persons).toEqual({})
     expect(state.relationships).toEqual({})
     expect(state.selectedPersonId).toBeNull()
+    expect(state.selectedPersonIds).toEqual([])
     expect(state.selectedEdgeId).toBeNull()
     expect(state.drawerOpen).toBe(false)
     expect(state.loading).toBe(true)
@@ -728,6 +731,161 @@ describe('canvas management actions', () => {
     expect(state.loading).toBe(false)
     expect(state.loadError).toBeNull()
     expect(api.getGraph).not.toHaveBeenCalled()
+  })
+})
+
+describe('selection and multi-select', () => {
+  it('selectPerson selects a single card, opens the drawer and clears edge selection', () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson(), p2: makePerson({ id: 'p2' }) },
+      selectedEdgeId: 'spouse:r1',
+    })
+
+    useGraphStore.getState().selectPerson('p1')
+
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonId).toBe('p1')
+    expect(state.selectedPersonIds).toEqual(['p1'])
+    expect(state.drawerOpen).toBe(true)
+    expect(state.selectedEdgeId).toBeNull()
+  })
+
+  it('setSelectedPersonIds deduplicates, ignores unknown ids, and closes the drawer for multi-select', () => {
+    useGraphStore.setState({
+      persons: {
+        p1: makePerson(),
+        p2: makePerson({ id: 'p2' }),
+        p3: makePerson({ id: 'p3' }),
+      },
+    })
+    useGraphStore.getState().selectPerson('p1')
+    useGraphStore.setState({ selectedEdgeId: 'spouse:r1' })
+
+    useGraphStore.getState().setSelectedPersonIds(['p3', 'p1', 'p3', 'missing'])
+
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonIds).toEqual(['p3', 'p1'])
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+    expect(state.selectedEdgeId).toBeNull()
+  })
+
+  it('setSelectedPersonIds keeps the drawer when the focused person is the only selection', () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson(), p2: makePerson({ id: 'p2' }) },
+    })
+    useGraphStore.getState().selectPerson('p1')
+
+    useGraphStore.getState().setSelectedPersonIds(['p1'])
+
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonIds).toEqual(['p1'])
+    expect(state.selectedPersonId).toBe('p1')
+    expect(state.drawerOpen).toBe(true)
+  })
+
+  it('setSelectedPersonIds is a no-op when the selected set is unchanged', () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson(), p2: makePerson({ id: 'p2' }) },
+      selectedPersonIds: ['p1', 'p2'],
+    })
+    const before = useGraphStore.getState()
+
+    useGraphStore.getState().setSelectedPersonIds(['p2', 'p1'])
+
+    expect(useGraphStore.getState()).toBe(before)
+  })
+
+  it('selectEdge and closeDrawer clear card selection', () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson(), p2: makePerson({ id: 'p2' }) },
+      selectedPersonIds: ['p1', 'p2'],
+    })
+    useGraphStore.getState().selectEdge('spouse:r1')
+    expect(useGraphStore.getState().selectedPersonIds).toEqual([])
+    expect(useGraphStore.getState().selectedEdgeId).toBe('spouse:r1')
+
+    useGraphStore.getState().selectPerson('p1')
+    useGraphStore.getState().closeDrawer()
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonIds).toEqual([])
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+  })
+
+  it('clearSelection clears multi-select and edge selection', () => {
+    useGraphStore.setState({
+      selectedPersonIds: ['p1', 'p2'],
+      selectedPersonId: 'p1',
+      drawerOpen: true,
+    })
+    useGraphStore.getState().clearSelection()
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonIds).toEqual([])
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+    expect(state.selectedEdgeId).toBeNull()
+  })
+
+  it('deletePerson removes the deleted id from multi-selection and keeps other selected ids', async () => {
+    useGraphStore.setState({
+      persons: {
+        p1: makePerson(),
+        p2: makePerson({ id: 'p2' }),
+        p3: makePerson({ id: 'p3' }),
+      },
+      selectedPersonId: 'p1',
+      selectedPersonIds: ['p1', 'p2', 'p3'],
+      drawerOpen: true,
+    })
+    vi.mocked(api.deletePerson).mockResolvedValueOnce({ id: 'p1' })
+
+    await useGraphStore.getState().deletePerson('p1')
+
+    const state = useGraphStore.getState()
+    expect(state.selectedPersonIds).toEqual(['p2', 'p3'])
+    expect(state.selectedPersonId).toBeNull()
+    expect(state.drawerOpen).toBe(false)
+  })
+})
+
+describe('movePersonsLocal', () => {
+  it('updates multiple persons in one batch and ignores missing ids or no-op moves', () => {
+    useGraphStore.setState({
+      persons: {
+        p1: makePerson({ x: 0, y: 0 }),
+        p2: makePerson({ id: 'p2', x: 1, y: 2 }),
+        p3: makePerson({ id: 'p3', x: 5, y: 6 }),
+      },
+    })
+    const before = useGraphStore.getState().persons
+
+    useGraphStore.getState().movePersonsLocal([
+      { id: 'p1', x: 10, y: 20 },
+      { id: 'p3', x: 5, y: 6 },
+      { id: 'missing', x: 9, y: 9 },
+    ])
+
+    const after = useGraphStore.getState().persons
+    expect(after).not.toBe(before)
+    expect(after.p1.x).toBe(10)
+    expect(after.p1.y).toBe(20)
+    expect(after.p2).toBe(before.p2)
+    expect(after.p3).toBe(before.p3)
+  })
+
+  it('is a no-op when no person actually changes', () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson({ x: 0, y: 0 }) },
+    })
+    const before = useGraphStore.getState()
+
+    useGraphStore.getState().movePersonsLocal([
+      { id: 'p1', x: 0, y: 0 },
+      { id: 'missing', x: 1, y: 1 },
+    ])
+
+    expect(useGraphStore.getState()).toBe(before)
   })
 })
 
