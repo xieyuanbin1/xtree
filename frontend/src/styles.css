@@ -802,7 +802,7 @@ button {
 }
 
 .lunar-fields .lunar-precision {
-  flex: 1 1 108px;
+  flex: 1 1 100%;
 }
 
 .lunar-fields .lunar-year {
@@ -810,6 +810,10 @@ button {
   width: 72px;
   padding: 0 6px;
   text-align: center;
+}
+
+.birth-date-input .lunar-fields .lunar-year {
+  padding: 0 6px;
 }
 
 .lunar-fields .lunar-month,
@@ -1346,10 +1350,6 @@ button {
   .edge-action-bar {
     top: 8px;
     max-width: calc(100% - 32px);
-  }
-
-  .lunar-fields .lunar-precision {
-    flex-basis: 100%;
   }
 }
 
