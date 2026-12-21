@@ -15,6 +15,7 @@ type Service struct {
 	now      func() time.Time
 	relMu    sync.Mutex
 	canvasMu sync.Mutex
+	importMu sync.Mutex
 }
 
 func New(s *store.Store) *Service {

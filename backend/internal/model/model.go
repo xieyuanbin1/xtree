@@ -218,3 +218,33 @@ type Graph struct {
 	Sources       []PersonSource `json:"sources"`
 	Media         []PersonMedia  `json:"media"`
 }
+
+const (
+	ExportFormat  = "xtree-export"
+	ExportVersion = 1
+)
+
+type CanvasExport struct {
+	Name          string         `json:"name"`
+	Persons       []Person       `json:"persons"`
+	Relationships []Relationship `json:"relationships"`
+	Events        []PersonEvent  `json:"events"`
+	Sources       []PersonSource `json:"sources"`
+	Media         []PersonMedia  `json:"media"`
+}
+
+type ExportDocument struct {
+	Format     string         `json:"format"`
+	Version    int            `json:"version"`
+	ExportedAt string         `json:"exportedAt"`
+	Canvases   []CanvasExport `json:"canvases"`
+}
+
+type ImportResult struct {
+	Canvases          []Canvas `json:"canvases"`
+	PersonCount       int      `json:"personCount"`
+	RelationshipCount int      `json:"relationshipCount"`
+	EventCount        int      `json:"eventCount"`
+	SourceCount       int      `json:"sourceCount"`
+	MediaCount        int      `json:"mediaCount"`
+}
