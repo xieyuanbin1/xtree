@@ -1,6 +1,12 @@
 package httpapi
 
 import (
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 
@@ -12,7 +18,7 @@ type handlers struct {
 	uploadDir string
 }
 
-func NewRouter(svc *service.Service, uploadDir, corsOrigin string) *gin.Engine {
+func NewRouter(svc *service.Service, uploadDir, corsOrigin, frontendDir string) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
 	r.Use(cors.New(cors.Config{
@@ -50,5 +56,42 @@ func NewRouter(svc *service.Service, uploadDir, corsOrigin string) *gin.Engine {
 	cv.PATCH("/relationships/:id", h.updateRelationship)
 	cv.DELETE("/relationships/:id", h.deleteRelationship)
 	r.Static("/uploads", uploadDir)
+	if frontendDir != "" {
+		serveFrontend(r, frontendDir)
+	}
 	return r
+}
+
+// serveFrontend 托管前端构建产物，并为 SPA 路由回退到 index.html。
+func serveFrontend(r *gin.Engine, dir string) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return
+	}
+	indexFile := filepath.Join(absDir, "index.html")
+	r.NoRoute(func(c *gin.Context) {
+		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.JSON(http.StatusNotFound, envelope{Code: 40404, Message: "接口不存在", Data: nil})
+			return
+		}
+		reqPath := c.Request.URL.Path
+		if reqPath == "/api" || strings.HasPrefix(reqPath, "/api/") ||
+			reqPath == "/uploads" || strings.HasPrefix(reqPath, "/uploads/") {
+			c.JSON(http.StatusNotFound, envelope{Code: 40404, Message: "接口不存在", Data: nil})
+			return
+		}
+		rel := strings.TrimPrefix(path.Clean("/"+reqPath), "/")
+		if rel != "" {
+			target := filepath.Join(absDir, filepath.FromSlash(rel))
+			if info, err := os.Stat(target); err == nil && !info.IsDir() {
+				if strings.HasPrefix(reqPath, "/assets/") {
+					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				c.File(target)
+				return
+			}
+		}
+		c.Header("Cache-Control", "no-cache")
+		c.File(indexFile)
+	})
 }

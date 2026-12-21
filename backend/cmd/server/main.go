@@ -17,7 +17,7 @@ func main() {
 	}
 	defer st.Close()
 	svc := service.New(st)
-	r := httpapi.NewRouter(svc, cfg.UploadDir, cfg.CORSOrigin)
+	r := httpapi.NewRouter(svc, cfg.UploadDir, cfg.CORSOrigin, cfg.FrontendDir)
 	log.Printf("listening on :%s", cfg.Port)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)

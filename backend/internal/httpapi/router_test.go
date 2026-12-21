@@ -42,7 +42,7 @@ func newTestServerAt(t *testing.T, dbPath string) *testServer {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	uploadDir := t.TempDir()
-	srv := httptest.NewServer(NewRouter(service.New(st), uploadDir, "http://localhost:5173"))
+	srv := httptest.NewServer(NewRouter(service.New(st), uploadDir, "http://localhost:5173", ""))
 	t.Cleanup(srv.Close)
 	return &testServer{t: t, server: srv, client: srv.Client(), upload: uploadDir}
 }

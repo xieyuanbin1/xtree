@@ -3,10 +3,11 @@ package config
 import "os"
 
 type Config struct {
-	Port       string
-	DBPath     string
-	UploadDir  string
-	CORSOrigin string
+	Port        string
+	DBPath      string
+	UploadDir   string
+	CORSOrigin  string
+	FrontendDir string
 }
 
 func Load() Config {
@@ -17,9 +18,10 @@ func Load() Config {
 		return def
 	}
 	return Config{
-		Port:       get("PORT", "8080"),
-		DBPath:     get("DB_PATH", "data/xtree.db"),
-		UploadDir:  get("UPLOAD_DIR", "uploads"),
-		CORSOrigin: get("CORS_ORIGIN", "http://localhost:5173"),
+		Port:        get("PORT", "8080"),
+		DBPath:      get("DB_PATH", "data/xtree.db"),
+		UploadDir:   get("UPLOAD_DIR", "uploads"),
+		CORSOrigin:  get("CORS_ORIGIN", "http://localhost:5173"),
+		FrontendDir: get("FRONTEND_DIR", ""),
 	}
 }
