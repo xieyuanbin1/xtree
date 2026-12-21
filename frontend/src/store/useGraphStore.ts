@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import { api } from '../api/client'
 import type {
-  Canvas, Person, PersonEvent, PersonEventInput, PersonInput, PersonMedia,
-  PersonSource, PersonSourceInput, Relationship, RelationshipInput, RelationshipUpdateInput,
+  Canvas, ExportDocument, ImportResult, Person, PersonEvent, PersonEventInput, PersonInput,
+  PersonMedia, PersonSource, PersonSourceInput, Relationship, RelationshipInput,
+  RelationshipUpdateInput,
 } from '../types'
 import { readSavedCanvasId, saveCanvasId } from '../utils/canvasStorage'
 
@@ -28,6 +29,9 @@ interface GraphState {
   createCanvas: (name: string) => Promise<Canvas>
   renameCanvas: (id: string, name: string) => Promise<Canvas>
   deleteCanvas: (id: string) => Promise<void>
+  exportCurrentCanvas: () => Promise<ExportDocument>
+  exportAllCanvases: () => Promise<ExportDocument>
+  importData: (doc: unknown) => Promise<ImportResult>
   showToast: (msg: string) => void
   selectPerson: (id: string | null) => void
   setSelectedPersonIds: (ids: string[]) => void
@@ -251,6 +255,29 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
     }
     set({ canvases: remaining })
     await get().switchCanvas(remaining[0].id)
+  },
+
+  exportCurrentCanvas: async () => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    return api.exportCanvas(canvasId)
+  },
+
+  exportAllCanvases: async () => api.exportAll(),
+
+  importData: async (doc) => {
+    const result = await api.importData(doc)
+    const canvases = await api.getCanvases()
+    invalidateInit()
+    set({ canvases })
+    const target = result.canvases[0]?.id
+    if (target && canvases.some((c) => c.id === target)) {
+      if (get().currentCanvasId === target) {
+        await get().loadGraph(target)
+      } else {
+        await get().switchCanvas(target)
+      }
+    }
+    return result
   },
 
   showToast: (msg) => {

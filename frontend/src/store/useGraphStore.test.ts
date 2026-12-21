@@ -12,6 +12,9 @@ vi.mock('../api/client', () => ({
     createCanvas: vi.fn(),
     renameCanvas: vi.fn(),
     deleteCanvas: vi.fn(),
+    exportCanvas: vi.fn(),
+    exportAll: vi.fn(),
+    importData: vi.fn(),
     getGraph: vi.fn(),
     updatePosition: vi.fn(),
     createPerson: vi.fn(),
@@ -1407,5 +1410,71 @@ describe('person records lifecycle', () => {
     expect(state.events).toEqual({ e2: expect.objectContaining({ id: 'e2' }) })
     expect(state.sources).toEqual({ s2: expect.objectContaining({ id: 's2' }) })
     expect(state.media).toEqual({ m2: expect.objectContaining({ id: 'm2' }) })
+  })
+})
+
+describe('export and import', () => {
+  const exportDoc = {
+    format: 'xtree-export',
+    version: 1,
+    exportedAt: '2026-12-21T00:00:00Z',
+    canvases: [{ name: '画布一', persons: [], relationships: [], events: [], sources: [], media: [] }],
+  }
+
+  it('exports the current canvas via the API', async () => {
+    vi.mocked(api.exportCanvas).mockResolvedValueOnce(exportDoc)
+    const doc = await useGraphStore.getState().exportCurrentCanvas()
+    expect(api.exportCanvas).toHaveBeenCalledWith('c1')
+    expect(doc).toEqual(exportDoc)
+  })
+
+  it('rejects exporting when no canvas is selected', async () => {
+    useGraphStore.setState({ currentCanvasId: null })
+    await expect(useGraphStore.getState().exportCurrentCanvas()).rejects.toThrow('未选择画布')
+    expect(api.exportCanvas).not.toHaveBeenCalled()
+  })
+
+  it('exports all canvases via the API', async () => {
+    const allDoc = { ...exportDoc, canvases: [...exportDoc.canvases, { ...exportDoc.canvases[0], name: '画布二' }] }
+    vi.mocked(api.exportAll).mockResolvedValueOnce(allDoc)
+    const doc = await useGraphStore.getState().exportAllCanvases()
+    expect(api.exportAll).toHaveBeenCalledTimes(1)
+    expect(doc.canvases).toHaveLength(2)
+  })
+
+  it('imports data, refreshes canvases and switches to the imported canvas', async () => {
+    const importedCanvas = makeCanvas({ id: 'c3', name: '画布一（导入）' })
+    const result = {
+      canvases: [importedCanvas],
+      personCount: 1,
+      relationshipCount: 0,
+      eventCount: 0,
+      sourceCount: 0,
+      mediaCount: 0,
+    }
+    const importedPerson = makePerson({ id: 'p9', canvasId: 'c3', name: '导入人物' })
+    vi.mocked(api.importData).mockResolvedValueOnce(result)
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, canvasB, importedCanvas])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [importedPerson], relationships: [] })
+
+    const res = await useGraphStore.getState().importData(exportDoc)
+    expect(api.importData).toHaveBeenCalledWith(exportDoc)
+    expect(api.getCanvases).toHaveBeenCalledTimes(1)
+    expect(res).toEqual(result)
+    const state = useGraphStore.getState()
+    expect(state.canvases.map((c) => c.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.persons.p9?.name).toBe('导入人物')
+    expect(state.loading).toBe(false)
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
+
+  it('leaves the current canvas unchanged when the import API rejects', async () => {
+    await seedPerson(makePerson())
+    vi.mocked(api.importData).mockRejectedValueOnce(new Error('不是有效的 xtree 导出文件'))
+    await expect(useGraphStore.getState().importData({})).rejects.toThrow('不是有效的 xtree 导出文件')
+    expect(api.getCanvases).not.toHaveBeenCalled()
+    expect(useGraphStore.getState().currentCanvasId).toBe('c1')
+    expect(useGraphStore.getState().persons.p1?.name).toBe('测试')
   })
 })

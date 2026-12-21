@@ -212,3 +212,28 @@ export interface RelationshipUpdateInput {
   childOrder: number | null
   spouseOrder: number | null
 }
+
+export interface CanvasExport {
+  name: string
+  persons: Person[]
+  relationships: Relationship[]
+  events: PersonEvent[]
+  sources: PersonSource[]
+  media: PersonMedia[]
+}
+
+export interface ExportDocument {
+  format: string
+  version: number
+  exportedAt: string
+  canvases: CanvasExport[]
+}
+
+export interface ImportResult {
+  canvases: Canvas[]
+  personCount: number
+  relationshipCount: number
+  eventCount: number
+  sourceCount: number
+  mediaCount: number
+}

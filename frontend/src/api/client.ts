@@ -1,7 +1,7 @@
 import type {
-  Canvas, CanvasInput, Graph, Person, PersonEvent, PersonEventInput, PersonInput,
-  PersonMedia, PersonSource, PersonSourceInput, Relationship, RelationshipInput,
-  RelationshipUpdateInput,
+  Canvas, CanvasInput, ExportDocument, Graph, ImportResult, Person, PersonEvent,
+  PersonEventInput, PersonInput, PersonMedia, PersonSource, PersonSourceInput,
+  Relationship, RelationshipInput, RelationshipUpdateInput,
 } from '../types'
 
 const BASE = '/api/v1'
@@ -57,6 +57,11 @@ export const api = {
     request<Canvas>(`/canvases/${id}`, jsonInit('PATCH', input)),
   deleteCanvas: (id: string) =>
     request<{ id: string }>(`/canvases/${id}`, { method: 'DELETE' }),
+  exportCanvas: (canvasId: string) =>
+    request<ExportDocument>(`/canvases/${canvasId}/export`),
+  exportAll: () => request<ExportDocument>('/export'),
+  importData: (doc: unknown) =>
+    request<ImportResult>('/import', jsonInit('POST', doc)),
 
   getGraph: (canvasId: string) => request<Graph>(`/canvases/${canvasId}/graph`),
   createPerson: (canvasId: string, input: PersonInput) =>
