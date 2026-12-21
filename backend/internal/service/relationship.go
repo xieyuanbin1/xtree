@@ -46,6 +46,12 @@ var parentRoleLabel = map[string]string{
 	"biological:mother": "生母",
 	"adoptive:father":   "养父",
 	"adoptive:mother":   "养母",
+	"step:father":       "继父",
+	"step:mother":       "继母",
+	"foster:father":     "寄养父",
+	"foster:mother":     "寄养母",
+	"heir:father":       "嗣父",
+	"heir:mother":       "嗣母",
 }
 
 func roleExistErr(parentType, parentRole string) error {
@@ -62,11 +68,22 @@ func normalizeParentType(raw string) (string, error) {
 		parentType = "biological"
 	}
 	switch parentType {
-	case "biological", "adoptive":
+	case "biological", "adoptive", "step", "foster", "heir":
 		return parentType, nil
 	default:
 		return "", apperr.BadRequest("父母类型不合法")
 	}
+}
+
+func normalizeOrder(raw *int, field string) (*int, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if *raw < 1 || *raw > 999 {
+		return nil, apperr.BadRequest("%s应为 1-999 的整数", field)
+	}
+	v := *raw
+	return &v, nil
 }
 
 func normalizeParentRole(raw string) (string, error) {
@@ -147,6 +164,13 @@ func (s *Service) CreateRelationship(ctx context.Context, canvasID string, in mo
 		if strings.TrimSpace(in.ParentType) != "" || strings.TrimSpace(in.ParentRole) != "" {
 			return nil, apperr.BadRequest("配偶关系不能设置父母类型或角色")
 		}
+		if in.ChildOrder != nil {
+			return nil, apperr.BadRequest("配偶关系不能设置子女排行")
+		}
+		spouseOrder, err := normalizeOrder(in.SpouseOrder, "配偶顺序")
+		if err != nil {
+			return nil, err
+		}
 		if from > to {
 			rel.FromPersonID, rel.ToPersonID = to, from
 		}
@@ -157,6 +181,7 @@ func (s *Service) CreateRelationship(ctx context.Context, canvasID string, in mo
 		rel.MarriageDate = marriageDate
 		rel.DivorceDate = divorceDate
 		rel.IsDivorced = isDivorced
+		rel.SpouseOrder = spouseOrder
 
 	case "parent_child":
 		parentType, err := normalizeParentType(in.ParentType)
@@ -164,6 +189,13 @@ func (s *Service) CreateRelationship(ctx context.Context, canvasID string, in mo
 			return nil, err
 		}
 		parentRole, err := normalizeParentRole(in.ParentRole)
+		if err != nil {
+			return nil, err
+		}
+		if in.SpouseOrder != nil {
+			return nil, apperr.BadRequest("父母子女关系不能设置配偶顺序")
+		}
+		childOrder, err := normalizeOrder(in.ChildOrder, "子女排行")
 		if err != nil {
 			return nil, err
 		}
@@ -188,6 +220,7 @@ func (s *Service) CreateRelationship(ctx context.Context, canvasID string, in mo
 		}
 		rel.ParentType = &parentType
 		rel.ParentRole = &parentRole
+		rel.ChildOrder = childOrder
 
 	default:
 		return nil, apperr.BadRequest("关系类型不合法")
@@ -216,6 +249,13 @@ func (s *Service) UpdateRelationship(ctx context.Context, canvasID, id string, i
 
 	switch rel.Type {
 	case "spouse":
+		if in.ChildOrder != nil {
+			return nil, apperr.BadRequest("配偶关系不能设置子女排行")
+		}
+		spouseOrder, err := normalizeOrder(in.SpouseOrder, "配偶顺序")
+		if err != nil {
+			return nil, err
+		}
 		marriageDate, divorceDate, isDivorced, err := s.validateSpouseDates(in.IsDivorced, in.MarriageDate, in.DivorceDate)
 		if err != nil {
 			return nil, err
@@ -225,6 +265,8 @@ func (s *Service) UpdateRelationship(ctx context.Context, canvasID, id string, i
 		rel.IsDivorced = isDivorced
 		rel.ParentType = nil
 		rel.ParentRole = nil
+		rel.ChildOrder = nil
+		rel.SpouseOrder = spouseOrder
 
 	case "parent_child":
 		parentType, err := normalizeParentType(in.ParentType)
@@ -232,6 +274,13 @@ func (s *Service) UpdateRelationship(ctx context.Context, canvasID, id string, i
 			return nil, err
 		}
 		parentRole, err := normalizeParentRole(in.ParentRole)
+		if err != nil {
+			return nil, err
+		}
+		if in.SpouseOrder != nil {
+			return nil, apperr.BadRequest("父母子女关系不能设置配偶顺序")
+		}
+		childOrder, err := normalizeOrder(in.ChildOrder, "子女排行")
 		if err != nil {
 			return nil, err
 		}
@@ -249,6 +298,8 @@ func (s *Service) UpdateRelationship(ctx context.Context, canvasID, id string, i
 		}
 		rel.ParentType = &parentType
 		rel.ParentRole = &parentRole
+		rel.ChildOrder = childOrder
+		rel.SpouseOrder = nil
 		rel.IsDivorced = false
 		rel.MarriageDate = nil
 		rel.DivorceDate = nil

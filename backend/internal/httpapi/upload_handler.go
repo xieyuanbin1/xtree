@@ -12,9 +12,11 @@ import (
 	"github.com/google/uuid"
 
 	"xtree/backend/internal/apperr"
+	"xtree/backend/internal/model"
 )
 
 const maxAvatarBytes = 2 << 20
+const maxMediaBytes = 10 << 20
 
 func (h *handlers) uploadAvatar(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAvatarBytes+64<<10)
@@ -74,4 +76,104 @@ func (h *handlers) uploadAvatar(c *gin.Context) {
 		return
 	}
 	ok(c, gin.H{"url": "/uploads/" + name})
+}
+
+func (h *handlers) uploadMedia(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxMediaBytes+64<<10)
+	file, err := c.FormFile("file")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			fail(c, apperr.BadRequest("附件大小不能超过 10MB"))
+			return
+		}
+		fail(c, apperr.BadRequest("请选择附件文件"))
+		return
+	}
+	if file.Size > maxMediaBytes {
+		fail(c, apperr.BadRequest("附件大小不能超过 10MB"))
+		return
+	}
+	f, err := file.Open()
+	if err != nil {
+		fail(c, apperr.BadRequest("无法读取附件文件"))
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxMediaBytes+1))
+	if err != nil {
+		fail(c, apperr.BadRequest("无法读取附件文件"))
+		return
+	}
+	if len(data) > maxMediaBytes {
+		fail(c, apperr.BadRequest("附件大小不能超过 10MB"))
+		return
+	}
+	sniff := data
+	if len(sniff) > 512 {
+		sniff = sniff[:512]
+	}
+	detected := strings.TrimSpace(strings.Split(http.DetectContentType(sniff), ";")[0])
+	var ext, mediaType string
+	switch detected {
+	case "image/jpeg":
+		ext, mediaType = ".jpg", "image"
+	case "image/png":
+		ext, mediaType = ".png", "image"
+	case "image/webp":
+		ext, mediaType = ".webp", "image"
+	case "image/gif":
+		ext, mediaType = ".gif", "image"
+	case "application/pdf":
+		ext, mediaType = ".pdf", "document"
+	default:
+		fail(c, apperr.BadRequest("仅支持 JPG/PNG/WebP/GIF/PDF 格式"))
+		return
+	}
+	if err := os.MkdirAll(h.uploadDir, 0o755); err != nil {
+		fail(c, err)
+		return
+	}
+	name := uuid.NewString() + ext
+	if err := os.WriteFile(filepath.Join(h.uploadDir, name), data, 0o644); err != nil {
+		fail(c, err)
+		return
+	}
+	originalName := filepath.Base(file.Filename)
+	if originalName == "." || originalName == string(filepath.Separator) {
+		originalName = ""
+	}
+	title := strings.TrimSpace(c.PostForm("title"))
+	if title == "" {
+		title = originalName
+	}
+	media, err := h.svc.CreateMedia(c.Request.Context(), c.Param("canvasId"), c.Param("id"), model.PersonMediaInput{
+		MediaType: mediaType,
+		Title:     title,
+		URL:       "/uploads/" + name,
+		FileName:  originalName,
+		MimeType:  detected,
+		SizeBytes: int64(len(data)),
+	})
+	if err != nil {
+		_ = os.Remove(filepath.Join(h.uploadDir, name))
+		fail(c, err)
+		return
+	}
+	ok(c, media)
+}
+
+func (h *handlers) deleteMedia(c *gin.Context) {
+	media, err := h.svc.DeleteMedia(c.Request.Context(), c.Param("canvasId"), c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	if strings.HasPrefix(media.URL, "/uploads/") {
+		name := filepath.Base(media.URL)
+		if name != "." && name != string(filepath.Separator) && name != "" {
+			_ = os.Remove(filepath.Join(h.uploadDir, name))
+		}
+	}
+	ok(c, gin.H{"id": media.ID})
 }

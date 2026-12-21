@@ -8,15 +8,16 @@ import (
 	"xtree/backend/internal/model"
 )
 
-const relationshipColumns = `id, canvas_id, type, from_person_id, to_person_id, is_divorced, marriage_date, divorce_date, parent_type, parent_role, created_at, updated_at`
+const relationshipColumns = `id, canvas_id, type, from_person_id, to_person_id, is_divorced, marriage_date, divorce_date, parent_type, parent_role, child_order, spouse_order, created_at, updated_at`
 
 func scanRelationship(sc rowScanner) (*model.Relationship, error) {
 	var r model.Relationship
 	var isDivorced int
 	var marriageDate, divorceDate, parentType, parentRole sql.NullString
+	var childOrder, spouseOrder sql.NullInt64
 	err := sc.Scan(
 		&r.ID, &r.CanvasID, &r.Type, &r.FromPersonID, &r.ToPersonID, &isDivorced,
-		&marriageDate, &divorceDate, &parentType, &parentRole, &r.CreatedAt, &r.UpdatedAt,
+		&marriageDate, &divorceDate, &parentType, &parentRole, &childOrder, &spouseOrder, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -26,15 +27,17 @@ func scanRelationship(sc rowScanner) (*model.Relationship, error) {
 	r.DivorceDate = ptr(divorceDate)
 	r.ParentType = ptr(parentType)
 	r.ParentRole = ptr(parentRole)
+	r.ChildOrder = ptrInt(childOrder)
+	r.SpouseOrder = ptrInt(spouseOrder)
 	return &r, nil
 }
 
 func (s *Store) CreateRelationship(ctx context.Context, r *model.Relationship) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO relationships (`+relationshipColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO relationships (`+relationshipColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.ID, r.CanvasID, r.Type, r.FromPersonID, r.ToPersonID, boolToInt(r.IsDivorced),
 		nullStr(r.MarriageDate), nullStr(r.DivorceDate), nullStr(r.ParentType), nullStr(r.ParentRole),
-		r.CreatedAt, r.UpdatedAt,
+		nullInt(r.ChildOrder), nullInt(r.SpouseOrder), r.CreatedAt, r.UpdatedAt,
 	)
 	return err
 }
@@ -76,9 +79,9 @@ func (s *Store) ListRelationships(ctx context.Context, canvasID string) ([]model
 
 func (s *Store) UpdateRelationship(ctx context.Context, r *model.Relationship) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE relationships SET is_divorced=?, marriage_date=?, divorce_date=?, parent_type=?, parent_role=?, updated_at=? WHERE canvas_id=? AND id=?`,
+		`UPDATE relationships SET is_divorced=?, marriage_date=?, divorce_date=?, parent_type=?, parent_role=?, child_order=?, spouse_order=?, updated_at=? WHERE canvas_id=? AND id=?`,
 		boolToInt(r.IsDivorced), nullStr(r.MarriageDate), nullStr(r.DivorceDate),
-		nullStr(r.ParentType), nullStr(r.ParentRole), r.UpdatedAt, r.CanvasID, r.ID,
+		nullStr(r.ParentType), nullStr(r.ParentRole), nullInt(r.ChildOrder), nullInt(r.SpouseOrder), r.UpdatedAt, r.CanvasID, r.ID,
 	)
 	if err != nil {
 		return err
