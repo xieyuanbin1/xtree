@@ -406,7 +406,7 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                   {form.avatarUrl ? (
                     <img src={form.avatarUrl} alt="头像预览" />
                   ) : (
-                    <DefaultAvatar />
+                    <DefaultAvatar gender={form.gender} />
                   )}
                 </div>
                 <div className="avatar-actions">
@@ -559,7 +559,7 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 {person.avatarUrl ? (
                   <img src={person.avatarUrl} alt={person.name} />
                 ) : (
-                  <DefaultAvatar />
+                  <DefaultAvatar gender={person.gender} />
                 )}
               </div>
               <div className="detail-name">{person.name}</div>

@@ -143,7 +143,7 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
             <span className="form-label">头像（可选）</span>
             <div className="avatar-editor">
               <div className="avatar-preview">
-                {avatarUrl ? <img src={avatarUrl} alt="头像预览" /> : <DefaultAvatar />}
+                {avatarUrl ? <img src={avatarUrl} alt="头像预览" /> : <DefaultAvatar gender={gender} />}
               </div>
               <div className="avatar-actions">
                 <input

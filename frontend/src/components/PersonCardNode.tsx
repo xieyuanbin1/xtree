@@ -38,7 +38,7 @@ export default function PersonCardNode({
         {avatarUrl ? (
           <img src={avatarUrl} alt="" draggable={false} />
         ) : (
-          <DefaultAvatar />
+          <DefaultAvatar gender={gender} />
         )}
       </div>
       <div className="person-name" title={name}>
