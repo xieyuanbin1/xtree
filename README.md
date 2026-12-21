@@ -43,6 +43,7 @@
 | 后端 | Go 1.27、Gin、SQLite（`modernc.org/sqlite`）、`gin-contrib/cors` |
 | 历法换算 | 后端 `github.com/6tail/lunar-go`，前端 `lunar-javascript` |
 | 数据存储 | SQLite 数据库文件 + 本地上传文件目录（头像、附件） |
+| 部署 | Docker 多阶段构建 + Docker Compose（单容器同时提供 API、上传资源与前端静态页面） |
 
 ## 目录结构
 
@@ -71,6 +72,9 @@
 │   │   └── utils/                # 日期、农历、家庭组、关系、地图、头像等工具
 │   ├── vite.config.ts            # 开发代理 /api、/uploads → http://localhost:8080（可用 VITE_PROXY_TARGET 覆盖）
 │   └── package.json
+├── Dockerfile                    # 多阶段构建：前端构建 + Go 后端编译 + 运行镜像
+├── docker-compose.yml            # 一键部署配置，挂载数据库与上传目录
+├── .dockerignore
 ├── docs/
 │   ├── backlog.md                # 待完善事项清单（优先级、方案与验收标准）
 │   ├── requirements.md           # 需求文档
@@ -79,6 +83,35 @@
 │       └── specs/                # 设计文档
 └── README.md
 ```
+
+## Docker Compose 部署
+
+前置要求：Docker Engine 24+ 与 Docker Compose v2（`docker compose version` 可用）。无需在宿主机安装 Go 或 Node.js。
+
+```bash
+docker compose up -d --build
+```
+
+构建完成后访问 <http://localhost:8080>（默认映射宿主机 8080 端口）。镜像为多阶段构建：Node 阶段构建前端静态资源，Go 阶段编译后端二进制，运行阶段由单个 Go 进程同时提供 `/api/v1`、`/uploads` 与前端页面，并内置健康检查（`/api/v1/health`）。
+
+常用命令：
+
+```bash
+docker compose ps                  # 查看容器与健康状态
+docker compose logs -f             # 查看日志
+docker compose restart             # 重启
+docker compose down                # 停止并删除容器（数据仍保留在宿主机挂载目录）
+git pull && docker compose up -d --build   # 更新代码后重新构建并启动
+```
+
+- **修改访问端口**：`XTREE_PORT=9090 docker compose up -d`，或创建 `.env` 写入 `XTREE_PORT=9090`。
+- **数据挂载**：`docker compose` 会把数据持久化到项目目录下的 `docker-data/`（已写入 `.gitignore`）：
+  - `./docker-data/data` → 容器 `/data`：SQLite 数据库 `xtree.db`（含 `-wal` / `-shm`）
+  - `./docker-data/uploads` → 容器 `/uploads`：头像与多媒体附件
+- **备份与恢复**：停止服务（`docker compose down`）后复制 `docker-data/` 目录即可完成备份；将备份目录放回原位后重新 `docker compose up -d` 即可恢复。跨机器迁移、升级镜像或重建容器数据均不会丢失。
+- **重建镜像不会影响数据**：`docker compose up -d --build` 只替换程序镜像，`docker-data/` 保持不变。
+- **时区**：容器默认 `TZ=Asia/Shanghai`，可在 `docker-compose.yml` 中调整。
+- **公网部署**：应用无登录鉴权，请在宿主机反向代理或防火墙层增加访问控制与 HTTPS。
 
 ## 本地启动步骤
 
@@ -115,6 +148,7 @@ npm run dev
 | `DB_PATH` | `data/xtree.db` | SQLite 数据库文件路径；相对后端启动目录，`cd backend` 启动时即 `backend/data/xtree.db` |
 | `UPLOAD_DIR` | `uploads` | 头像与附件文件保存目录；相对后端启动目录，`cd backend` 启动时即 `backend/uploads/` |
 | `CORS_ORIGIN` | `http://localhost:5173` | 允许跨域访问的前端来源 |
+| `FRONTEND_DIR` | 空 | 前端构建产物目录；非空时后端同时托管前端页面并为 SPA 路由回退到 `index.html`（Docker 镜像中为 `/app/web`） |
 
 示例：
 
