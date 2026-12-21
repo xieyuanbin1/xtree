@@ -27,6 +27,27 @@ export default function Legend() {
         <span>养父母子女</span>
       </div>
       <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true" focusable="false">
+          <path d="M2 2 L2 8 L34 8 L34 14" className="edge family step" strokeWidth="2" />
+          <text x="18" y="6" className="edge-label step legend-label">继</text>
+        </svg>
+        <span>继父母子女</span>
+      </div>
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true" focusable="false">
+          <path d="M2 2 L2 8 L34 8 L34 14" className="edge family foster" strokeWidth="2" />
+          <text x="18" y="6" className="edge-label foster legend-label">寄</text>
+        </svg>
+        <span>寄养父母子女</span>
+      </div>
+      <div className="legend-item">
+        <svg className="legend-swatch" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true" focusable="false">
+          <path d="M2 2 L2 8 L34 8 L34 14" className="edge family heir" strokeWidth="2" />
+          <text x="18" y="6" className="edge-label heir legend-label">嗣</text>
+        </svg>
+        <span>嗣父母子女</span>
+      </div>
+      <div className="legend-item">
         <span className="legend-card legend-card-male" aria-hidden="true" />
         <span>男</span>
       </div>

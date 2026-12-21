@@ -21,10 +21,11 @@ export default function PersonCardNode({
   const { person } = data
   const {
     name, avatarUrl, gender, birthDate, deathDate, isDeceased,
-    birthCalendar, birthLeapMonth,
+    birthCalendar, birthLeapMonth, deathCalendar, deathLeapMonth,
   } = person
   const ageText = calcAgeText(
     birthDate, deathDate, isDeceased, undefined, birthCalendar, birthLeapMonth,
+    deathCalendar, deathLeapMonth,
   )
   const label = `${name}，${GENDER_LABEL[gender]}，${ageText}${isDeceased ? '，已故' : ''}`
 

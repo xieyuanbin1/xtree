@@ -25,3 +25,19 @@ export function validateSpouseDates(
   }
   return null
 }
+
+export function parseOrderInput(
+  raw: string,
+  label: string,
+): { value: number | null; error: string | null } {
+  const trimmed = raw.trim()
+  if (!trimmed) return { value: null, error: null }
+  if (!/^\d+$/.test(trimmed)) {
+    return { value: null, error: `${label}应为 1-999 的整数` }
+  }
+  const value = Number(trimmed)
+  if (value < 1 || value > 999) {
+    return { value: null, error: `${label}应为 1-999 的整数` }
+  }
+  return { value, error: null }
+}

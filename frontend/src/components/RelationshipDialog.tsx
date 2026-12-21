@@ -6,7 +6,8 @@ import type {
   Relationship,
   RelationshipInput,
 } from '../types'
-import { roleForGender, validateSpouseDates } from '../utils/relationship'
+import { PARENT_TYPE_OPTIONS, parentRoleLabel } from '../utils/parentType'
+import { parseOrderInput, roleForGender, validateSpouseDates } from '../utils/relationship'
 import PartialDateInput from './PartialDateInput'
 import Modal from './Modal'
 
@@ -38,6 +39,8 @@ export default function RelationshipDialog(props: Props) {
   const [isDivorced, setIsDivorced] = useState(editRel?.isDivorced ?? false)
   const [direction, setDirection] = useState<Direction>('a-parent')
   const [parentType, setParentType] = useState<ParentType>(editRel?.parentType ?? 'biological')
+  const [childOrder, setChildOrder] = useState(editRel?.childOrder?.toString() ?? '')
+  const [spouseOrder, setSpouseOrder] = useState(editRel?.spouseOrder?.toString() ?? '')
   const [parentRole, setParentRole] = useState<ParentRole | ''>(() => {
     if (editRel) {
       if (editRel.type !== 'parent_child') return ''
@@ -104,6 +107,8 @@ export default function RelationshipDialog(props: Props) {
     setIsDivorced(false)
     setDirection('a-parent')
     setParentType('biological')
+    setChildOrder('')
+    setSpouseOrder('')
     const fixedPerson = fixedPersonId ? persons[fixedPersonId] : undefined
     setParentRole(roleForGender(fixedPerson?.gender))
     setError(null)
@@ -115,6 +120,8 @@ export default function RelationshipDialog(props: Props) {
     setError(null)
 
     let input: RelationshipInput | null = null
+    let childOrderValue: number | null = null
+    let spouseOrderValue: number | null = null
 
     if (props.mode === 'create') {
       if ('fixedPersonId' in props && !targetId) {
@@ -130,6 +137,12 @@ export default function RelationshipDialog(props: Props) {
           setError('请选择父亲/母亲角色')
           return
         }
+        const order = parseOrderInput(childOrder, '子女排行')
+        if (order.error) {
+          setError(order.error)
+          return
+        }
+        childOrderValue = order.value
         input = {
           type: 'parent_child',
           fromPersonId: parentIsA ? personA.id : personB.id,
@@ -139,6 +152,8 @@ export default function RelationshipDialog(props: Props) {
           divorceDate: '',
           parentType,
           parentRole,
+          childOrder: order.value,
+          spouseOrder: null,
         }
       } else {
         const divorced = kind === 'divorced'
@@ -147,6 +162,12 @@ export default function RelationshipDialog(props: Props) {
           setError(dateError)
           return
         }
+        const order = parseOrderInput(spouseOrder, '配偶顺序')
+        if (order.error) {
+          setError(order.error)
+          return
+        }
+        spouseOrderValue = order.value
         input = {
           type: 'spouse',
           fromPersonId: personA.id,
@@ -156,6 +177,8 @@ export default function RelationshipDialog(props: Props) {
           divorceDate: divorced ? divorceDate : '',
           parentType: '',
           parentRole: '',
+          childOrder: null,
+          spouseOrder: order.value,
         }
       }
     } else {
@@ -166,9 +189,23 @@ export default function RelationshipDialog(props: Props) {
           setError(dateError)
           return
         }
-      } else if (!parentRole) {
-        setError('请选择父亲/母亲角色')
-        return
+        const order = parseOrderInput(spouseOrder, '配偶顺序')
+        if (order.error) {
+          setError(order.error)
+          return
+        }
+        spouseOrderValue = order.value
+      } else {
+        if (!parentRole) {
+          setError('请选择父亲/母亲角色')
+          return
+        }
+        const order = parseOrderInput(childOrder, '子女排行')
+        if (order.error) {
+          setError(order.error)
+          return
+        }
+        childOrderValue = order.value
       }
     }
 
@@ -186,6 +223,8 @@ export default function RelationshipDialog(props: Props) {
             divorceDate: isDivorced ? divorceDate : '',
             parentType: '',
             parentRole: '',
+            childOrder: null,
+            spouseOrder: spouseOrderValue,
           })
         } else {
           await updateRelationship(rel.id, {
@@ -194,6 +233,8 @@ export default function RelationshipDialog(props: Props) {
             divorceDate: '',
             parentType,
             parentRole,
+            childOrder: childOrderValue,
+            spouseOrder: null,
           })
         }
       }
@@ -225,6 +266,21 @@ export default function RelationshipDialog(props: Props) {
           hint="可只填年份或年月"
         />
       )}
+      <div className="form-field">
+        <label className="form-label" htmlFor="relationship-spouse-order">
+          配偶顺序（选填）
+        </label>
+        <input
+          id="relationship-spouse-order"
+          type="text"
+          inputMode="numeric"
+          maxLength={3}
+          placeholder="如 1 表示第一段婚姻"
+          value={spouseOrder}
+          onChange={(e) => setSpouseOrder(e.target.value.replace(/\D/g, '').slice(0, 3))}
+        />
+        <span className="form-hint">多段婚姻时表示先后顺序，1 为第一段</span>
+      </div>
     </>
   )
 
@@ -266,25 +322,19 @@ export default function RelationshipDialog(props: Props) {
       <div className="form-field">
         <span className="form-label">关系性质</span>
         <div className="radio-group">
-          <label className="radio-option">
-            <input
-              type="radio"
-              name="parent-type"
-              checked={parentType === 'biological'}
-              onChange={() => setParentType('biological')}
-            />
-            <span>生父母</span>
-          </label>
-          <label className="radio-option">
-            <input
-              type="radio"
-              name="parent-type"
-              checked={parentType === 'adoptive'}
-              onChange={() => setParentType('adoptive')}
-            />
-            <span>养父母</span>
-          </label>
+          {PARENT_TYPE_OPTIONS.map((option) => (
+            <label className="radio-option" key={option.value}>
+              <input
+                type="radio"
+                name="parent-type"
+                checked={parentType === option.value}
+                onChange={() => setParentType(option.value)}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
         </div>
+        <span className="form-hint">可用于重组家庭（继父母）、寄养、承祧/过继等情形</span>
       </div>
       <div className="form-field">
         <span className="form-label">角色</span>
@@ -314,9 +364,24 @@ export default function RelationshipDialog(props: Props) {
           </span>
         )}
       </div>
+      <div className="form-field">
+        <label className="form-label" htmlFor="relationship-child-order">
+          子女排行（选填）
+        </label>
+        <input
+          id="relationship-child-order"
+          type="text"
+          inputMode="numeric"
+          maxLength={3}
+          placeholder="如 1 表示长子/长女"
+          value={childOrder}
+          onChange={(e) => setChildOrder(e.target.value.replace(/\D/g, '').slice(0, 3))}
+        />
+        <span className="form-hint">表示该子女在同父母子女中的长幼顺序，1 为最长</span>
+      </div>
       {child && parent && !editRel && (
         <div className="rel-direction-note">
-          将建立：{parent.name}（{parentRole === 'father' ? '父亲' : parentRole === 'mother' ? '母亲' : '角色待选'}）
+          将建立：{parent.name}（{parentRole ? parentRoleLabel(parentType, parentRole) : '角色待选'}）
           → {child.name}（子女）
         </div>
       )}

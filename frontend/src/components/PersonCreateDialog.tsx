@@ -4,6 +4,7 @@ import type { BirthCalendar, Gender, Person } from '../types'
 import { validateAvatarFile } from '../utils/avatar'
 import { getBirthDateError } from '../utils/birthDate'
 import DefaultAvatar from '../assets/defaultAvatar'
+import AddressMapField from './AddressMapField'
 import BirthDateInput from './BirthDateInput'
 import Modal from './Modal'
 
@@ -23,6 +24,9 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
   const [birthDate, setBirthDate] = useState('')
   const [birthCalendar, setBirthCalendar] = useState<BirthCalendar>('solar')
   const [birthLeapMonth, setBirthLeapMonth] = useState(false)
+  const [address, setAddress] = useState('')
+  const [addressLat, setAddressLat] = useState<number | null>(null)
+  const [addressLng, setAddressLng] = useState<number | null>(null)
   const [avatarUrl, setAvatarUrl] = useState('')
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -77,13 +81,41 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
         name: trimmed,
         avatarUrl,
         gender,
+        genealogyName: '',
+        courtesyName: '',
+        aliases: '',
         birthDate,
         birthCalendar,
         birthLeapMonth,
+        birthDateApprox: false,
+        birthTime: '',
         deathDate: '',
+        deathCalendar: 'solar',
+        deathLeapMonth: false,
+        deathDateApprox: false,
+        deathTime: '',
         isDeceased: false,
-        address: '',
+        address,
+        addressLat,
+        addressLng,
+        nativePlace: '',
+        birthPlace: '',
+        deathPlace: '',
+        burialPlace: '',
+        rankInFamily: '',
+        generationName: '',
+        branch: '',
+        generationNumber: null,
         occupation: '',
+        education: '',
+        title: '',
+        achievements: '',
+        bio: '',
+        notes: '',
+        phone: '',
+        wechat: '',
+        email: '',
+        tags: [],
         x,
         y,
       })
@@ -137,6 +169,19 @@ export default function PersonCreateDialog({ x, y, onClose, onCreated }: Props) 
               setBirthDate(next.birthDate)
               setBirthCalendar(next.birthCalendar)
               setBirthLeapMonth(next.birthLeapMonth)
+            }}
+          />
+          <AddressMapField
+            id="create-person-address"
+            label="现居住地 / 家庭住址（可选）"
+            address={address}
+            lat={addressLat}
+            lng={addressLng}
+            disabled={pending}
+            onAddressChange={setAddress}
+            onCoordsChange={(lat, lng) => {
+              setAddressLat(lat)
+              setAddressLng(lng)
             }}
           />
           <div className="form-field">

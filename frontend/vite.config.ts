@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 // 转发的 Origin 不在后端 CORS 白名单内而被拒绝。
 function backendProxy(): ProxyOptions {
   return {
-    target: 'http://localhost:8080',
+    target: process.env.VITE_PROXY_TARGET || 'http://localhost:8080',
     configure(proxy) {
       proxy.on('proxyReq', (proxyReq) => {
         proxyReq.removeHeader('origin')

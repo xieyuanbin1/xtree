@@ -9,6 +9,7 @@ const rel = (partial: Partial<Relationship>): Relationship => ({
   id: Math.random().toString(), canvasId: 'c1', type: 'parent_child', fromPersonId: '', toPersonId: '',
   isDivorced: false, marriageDate: null, divorceDate: null,
   parentType: 'biological', parentRole: 'father',
+  childOrder: null, spouseOrder: null,
   createdAt: '', updatedAt: '', ...partial,
 })
 

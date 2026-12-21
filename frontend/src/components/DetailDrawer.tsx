@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useGraphStore } from '../store/useGraphStore'
-import type { BirthCalendar, Gender, Person, Relationship } from '../types'
-import { calcAgeText, isValidPartialDate } from '../utils/dates'
-import { getBirthDateError } from '../utils/birthDate'
-import { formatBirthDateDisplay } from '../utils/lunar'
-import { isCompleteValid } from '../utils/partialDate'
-import { validateAvatarFile } from '../utils/avatar'
+import type { Gender, Person, Relationship } from '../types'
+import { calcAgeText } from '../utils/dates'
+import { formatBirthDateDisplay, formatDeathDateDisplay } from '../utils/lunar'
+import { formatLatLng } from '../utils/map'
+import { parentRoleLabel, parentTypeOption } from '../utils/parentType'
 import DefaultAvatar from '../assets/defaultAvatar'
-import BirthDateInput from './BirthDateInput'
 import ConfirmDialog from './ConfirmDialog'
-import PartialDateInput from './PartialDateInput'
+import MapPickerModal from './MapPickerModal'
+import PersonEditForm from './PersonEditForm'
+import PersonRecordsSection from './PersonRecordsSection'
 import RelationshipDialog from './RelationshipDialog'
 
 type RelDialogState =
@@ -24,54 +24,45 @@ const GENDER_LABEL: Record<Gender, string> = {
   unknown: '未知',
 }
 
-const PARENT_ROLE_LABEL: Record<string, string> = {
-  'biological:father': '生父',
-  'biological:mother': '生母',
-  'adoptive:father': '养父',
-  'adoptive:mother': '养母',
-}
-
-function parentRoleLabel(rel: Relationship): string {
-  const key = `${rel.parentType ?? 'biological'}:${rel.parentRole ?? ''}`
-  return PARENT_ROLE_LABEL[key] ?? '父母'
-}
-
-function childLabel(rel: Relationship, child: Person | undefined): string {
-  const prefix = rel.parentType === 'adoptive' ? '养' : '生'
-  const suffix = child?.gender === 'female' ? '女' : child?.gender === 'male' ? '子' : '子女'
-  return `${prefix}${suffix}`
-}
-
-interface EditForm {
-  name: string
-  gender: Gender
-  avatarUrl: string
-  birthDate: string
-  birthCalendar: BirthCalendar
-  birthLeapMonth: boolean
-  deathDate: string
-  isDeceased: boolean
-  address: string
-  occupation: string
-}
-
-function formFromPerson(person: Person): EditForm {
-  return {
-    name: person.name,
-    gender: person.gender,
-    avatarUrl: person.avatarUrl ?? '',
-    birthDate: person.birthDate ?? '',
-    birthCalendar: person.birthCalendar ?? 'solar',
-    birthLeapMonth: person.birthLeapMonth ?? false,
-    deathDate: person.deathDate ?? '',
-    isDeceased: person.isDeceased,
-    address: person.address ?? '',
-    occupation: person.occupation ?? '',
-  }
-}
-
-function displayValue(value: string | null): string {
+function displayValue(value: string | null | undefined): string {
   return value && value.trim() ? value : '未填写'
+}
+
+function hasValue(value: string | null | undefined): value is string {
+  return Boolean(value && value.trim())
+}
+
+function maskPhone(value: string): string {
+  if (value.length <= 4) return '****'
+  if (value.length <= 7) return `${value.slice(0, 1)}****${value.slice(-1)}`
+  return `${value.slice(0, 3)}****${value.slice(-4)}`
+}
+
+function maskEmail(value: string): string {
+  const at = value.indexOf('@')
+  if (at <= 0) return '****'
+  const local = value.slice(0, at)
+  const domain = value.slice(at + 1)
+  const maskedLocal = local.length <= 1 ? '*' : `${local.slice(0, 1)}***`
+  return `${maskedLocal}@${domain}`
+}
+
+function maskWechat(value: string): string {
+  if (value.length <= 2) return '*'.repeat(value.length)
+  return `${value.slice(0, 1)}${'*'.repeat(Math.max(2, value.length - 2))}${value.slice(-1)}`
+}
+
+function formatCalendarDetail(
+  date: string | null,
+  display: string,
+  approx: boolean,
+  time: string | null,
+): string {
+  if (!date) return '未填写'
+  let text = display
+  if (approx) text += '（约）'
+  if (time && time.trim()) text += ` ${time.trim()}`
+  return text
 }
 
 export default function DetailDrawer() {
@@ -82,8 +73,7 @@ export default function DetailDrawer() {
 
   if (!drawerOpen || !selectedPerson) return null
 
-  // Remounting per person resets all transient edit state and naturally
-  // invalidates in-flight async work from the previous person.
+  // Remounting per person resets transient edit/view state.
   return <DetailDrawerContent key={selectedPerson.id} person={selectedPerson} />
 }
 
@@ -95,56 +85,36 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
   const { fitView } = useReactFlow()
   const persons = useGraphStore((s) => s.persons)
   const relationships = useGraphStore((s) => s.relationships)
+  const events = useGraphStore((s) => s.events)
+  const sources = useGraphStore((s) => s.sources)
+  const media = useGraphStore((s) => s.media)
 
   const selectPerson = useGraphStore((s) => s.selectPerson)
   const closeDrawer = useGraphStore((s) => s.closeDrawer)
-  const updatePerson = useGraphStore((s) => s.updatePerson)
   const deletePerson = useGraphStore((s) => s.deletePerson)
   const deleteRelationship = useGraphStore((s) => s.deleteRelationship)
-  const uploadAvatar = useGraphStore((s) => s.uploadAvatar)
   const showToast = useGraphStore((s) => s.showToast)
 
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState<EditForm | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [uploading, setUploading] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [relDialog, setRelDialog] = useState<RelDialogState>(null)
   const [relDeleteTarget, setRelDeleteTarget] = useState<Relationship | null>(null)
   const [relDeleting, setRelDeleting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [showContact, setShowContact] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
 
   const personId = person.id
-  const sessionRef = useRef(0)
-  const savingRef = useRef(false)
-  const uploadingRef = useRef(false)
+  const mountedRef = useRef(true)
   const deletingRef = useRef(false)
   const relDeletingRef = useRef(false)
 
-  // Bump the token on unmount so stale async completions are ignored.
-  useEffect(
-    () => () => {
-      sessionRef.current += 1
-    },
-    [],
-  )
-
-  const beginRequest = () => {
-    sessionRef.current += 1
-    return sessionRef.current
-  }
-
-  const invalidateRequests = () => {
-    sessionRef.current += 1
-  }
-
-  const isCurrent = (token: number, targetPersonId: string) => {
-    if (token !== sessionRef.current) return false
-    const state = useGraphStore.getState()
-    return state.drawerOpen && state.selectedPersonId === targetPersonId
-  }
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const relList = useMemo(() => Object.values(relationships), [relationships])
 
@@ -156,6 +126,13 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
     [relList, personId],
   )
 
+  const recordCount = useMemo(() => {
+    const eventCount = Object.values(events).filter((e) => e.personId === personId).length
+    const sourceCount = Object.values(sources).filter((s) => s.personId === personId).length
+    const mediaCount = Object.values(media).filter((m) => m.personId === personId).length
+    return eventCount + sourceCount + mediaCount
+  }, [events, sources, media, personId])
+
   const spouseRels = useMemo(() => {
     return relList
       .filter(
@@ -163,6 +140,14 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
           r.type === 'spouse' &&
           (r.fromPersonId === personId || r.toPersonId === personId),
       )
+      .sort((a, b) => {
+        if (a.spouseOrder !== b.spouseOrder) {
+          if (a.spouseOrder === null) return 1
+          if (b.spouseOrder === null) return -1
+          return a.spouseOrder - b.spouseOrder
+        }
+        return a.createdAt.localeCompare(b.createdAt)
+      })
       .map((rel) => {
         const otherId =
           rel.fromPersonId === personId ? rel.toPersonId : rel.fromPersonId
@@ -177,20 +162,31 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
         rel,
         otherId: rel.fromPersonId,
         other: persons[rel.fromPersonId],
-        label: parentRoleLabel(rel),
+        label: parentRoleLabel(rel.parentType, rel.parentRole),
       }))
   }, [relList, persons, personId])
 
   const childRels = useMemo(() => {
     return relList
       .filter((r) => r.type === 'parent_child' && r.fromPersonId === personId)
+      .sort((a, b) => {
+        if (a.childOrder !== b.childOrder) {
+          if (a.childOrder === null) return 1
+          if (b.childOrder === null) return -1
+          return a.childOrder - b.childOrder
+        }
+        return a.createdAt.localeCompare(b.createdAt)
+      })
       .map((rel) => {
         const child = persons[rel.toPersonId]
+        const prefix = parentTypeOption(rel.parentType).prefix
+        const suffix =
+          child?.gender === 'female' ? '女' : child?.gender === 'male' ? '子' : '子女'
         return {
           rel,
           otherId: rel.toPersonId,
           other: child,
-          label: childLabel(rel, child),
+          label: `${prefix}${suffix}`,
         }
       })
   }, [relList, persons, personId])
@@ -205,160 +201,54 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
   )
 
   const startEdit = () => {
-    invalidateRequests()
-    setForm(formFromPerson(person))
     setEditing(true)
-    setError(null)
-    setUploading(false)
-    setSaving(false)
-    uploadingRef.current = false
-    savingRef.current = false
   }
 
-  const cancelEdit = () => {
-    invalidateRequests()
+  const handleSaved = () => {
+    if (!mountedRef.current) return
     setEditing(false)
-    setForm(null)
-    setError(null)
-    setUploading(false)
-    setSaving(false)
-    uploadingRef.current = false
-    savingRef.current = false
-  }
-
-  const patchForm = (patch: Partial<EditForm>) => {
-    setForm((prev) => (prev ? { ...prev, ...patch } : prev))
-  }
-
-  const handleFile = async (file: File | undefined) => {
-    if (!file || uploadingRef.current || savingRef.current) return
-    const validation = validateAvatarFile(file)
-    if (!validation.ok) {
-      setError(validation.message)
-      return
-    }
-    const targetPersonId = personId
-    const token = beginRequest()
-    setError(null)
-    uploadingRef.current = true
-    setUploading(true)
-    try {
-      const url = await uploadAvatar(file)
-      if (!isCurrent(token, targetPersonId)) return
-      patchForm({ avatarUrl: url })
-    } catch (err) {
-      if (!isCurrent(token, targetPersonId)) return
-      setError(err instanceof Error ? err.message : '头像上传失败')
-    } finally {
-      if (isCurrent(token, targetPersonId)) {
-        uploadingRef.current = false
-        setUploading(false)
-      }
-    }
-  }
-
-  const handleSave = async (event: FormEvent) => {
-    event.preventDefault()
-    if (savingRef.current || !form) return
-    const name = form.name.trim()
-    if (!name) {
-      setError('请输入姓名')
-      return
-    }
-    const birthError = getBirthDateError(
-      form.birthDate,
-      form.birthCalendar,
-      form.birthLeapMonth,
-    )
-    if (birthError) {
-      setError(birthError)
-      return
-    }
-    if (!isCompleteValid(form.deathDate)) {
-      setError('死亡日期格式不正确')
-      return
-    }
-    if (uploadingRef.current || uploading) {
-      setError('头像上传中，请稍候')
-      return
-    }
-    const targetPersonId = personId
-    const token = beginRequest()
-    const isDeceased = form.isDeceased || isValidPartialDate(form.deathDate)
-    const deathDate = isDeceased ? form.deathDate : ''
-    savingRef.current = true
-    setSaving(true)
-    setError(null)
-    try {
-      await updatePerson(targetPersonId, {
-        name,
-        avatarUrl: form.avatarUrl,
-        gender: form.gender,
-        birthDate: form.birthDate,
-        birthCalendar: form.birthCalendar,
-        birthLeapMonth: form.birthLeapMonth,
-        deathDate,
-        isDeceased,
-        address: form.address,
-        occupation: form.occupation,
-        x: person.x,
-        y: person.y,
-      })
-      if (!isCurrent(token, targetPersonId)) return
-      setEditing(false)
-      setForm(null)
-      showToast('已保存')
-    } catch (err) {
-      if (!isCurrent(token, targetPersonId)) return
-      setError(err instanceof Error ? err.message : '保存失败')
-    } finally {
-      if (isCurrent(token, targetPersonId)) {
-        savingRef.current = false
-        setSaving(false)
-      }
-    }
+    showToast('已保存')
   }
 
   const handleDeletePerson = async () => {
     if (deletingRef.current) return
-    const targetPersonId = personId
-    const token = beginRequest()
     deletingRef.current = true
     setDeleting(true)
     try {
-      await deletePerson(targetPersonId)
-      if (token !== sessionRef.current) return
+      await deletePerson(personId)
+      if (!mountedRef.current) return
       setConfirmDelete(false)
-      setDeleting(false)
-      deletingRef.current = false
     } catch (err) {
-      if (token !== sessionRef.current) return
-      setDeleting(false)
-      setConfirmDelete(false)
-      deletingRef.current = false
+      if (!mountedRef.current) return
       showToast(err instanceof Error ? err.message : '删除失败')
+    } finally {
+      if (mountedRef.current) {
+        deletingRef.current = false
+        setDeleting(false)
+      } else {
+        deletingRef.current = false
+      }
     }
   }
 
   const handleDeleteRelationship = async () => {
     if (!relDeleteTarget || relDeletingRef.current) return
     const targetRelId = relDeleteTarget.id
-    const targetPersonId = personId
-    const token = beginRequest()
     relDeletingRef.current = true
     setRelDeleting(true)
     try {
       await deleteRelationship(targetRelId)
-      if (!isCurrent(token, targetPersonId)) return
+      if (!mountedRef.current) return
       setRelDeleteTarget(null)
     } catch (err) {
-      if (!isCurrent(token, targetPersonId)) return
+      if (!mountedRef.current) return
       showToast(err instanceof Error ? err.message : '删除关系失败')
     } finally {
-      if (token === sessionRef.current) {
+      if (mountedRef.current) {
         relDeletingRef.current = false
         setRelDeleting(false)
-        setRelDeleteTarget(null)
+      } else {
+        relDeletingRef.current = false
       }
     }
   }
@@ -366,11 +256,9 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
   const relDeleteMessage = (rel: Relationship): string => {
     if (rel.type === 'spouse') return '确定解除该配偶关系？'
     const childName = persons[rel.toPersonId]?.name ?? '子女'
-    return `确定解除 ${parentRoleLabel(rel)} 与 ${childName} 的亲子关系？`
+    return `确定解除 ${parentRoleLabel(rel.parentType, rel.parentRole)} 与 ${childName} 的亲子关系？`
   }
 
-  const deathDateValid = editing && form ? isValidPartialDate(form.deathDate) : false
-  const deceased = editing && form ? form.isDeceased || deathDateValid : person.isDeceased
   const ageText = calcAgeText(
     person.birthDate,
     person.deathDate,
@@ -378,7 +266,55 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
     undefined,
     person.birthCalendar,
     person.birthLeapMonth,
+    person.deathCalendar,
+    person.deathLeapMonth,
   )
+
+  const birthText = formatCalendarDetail(
+    person.birthDate,
+    formatBirthDateDisplay(person),
+    person.birthDateApprox,
+    person.birthTime,
+  )
+  const deathText = formatCalendarDetail(
+    person.deathDate,
+    formatDeathDateDisplay(
+      person.deathDate,
+      person.deathCalendar,
+      person.deathLeapMonth,
+    ),
+    person.deathDateApprox,
+    person.deathTime,
+  )
+
+  const hasNameDetails = hasValue(person.genealogyName) || hasValue(person.courtesyName) || hasValue(person.aliases)
+  const hasLineage =
+    hasValue(person.rankInFamily) ||
+    hasValue(person.generationName) ||
+    hasValue(person.branch) ||
+    person.generationNumber !== null
+  const hasGeography =
+    hasValue(person.address) ||
+    (person.addressLat !== null && person.addressLng !== null) ||
+    hasValue(person.nativePlace) ||
+    hasValue(person.birthPlace) ||
+    hasValue(person.deathPlace) ||
+    hasValue(person.burialPlace)
+  const hasCareer =
+    hasValue(person.occupation) ||
+    hasValue(person.education) ||
+    hasValue(person.title) ||
+    hasValue(person.achievements) ||
+    hasValue(person.bio) ||
+    hasValue(person.notes)
+  const hasContact =
+    hasValue(person.phone) || hasValue(person.wechat) || hasValue(person.email)
+  const hasCoords = person.addressLat !== null && person.addressLng !== null
+
+  const deleteLines = [
+    `确定删除「${person.name}」吗？`,
+    `将同时删除 ${relatedCount} 条相关关系${recordCount > 0 ? `及 ${recordCount} 条事件/来源/附件记录` : ''}，是否继续？`,
+  ].join('\n')
 
   return (
     <aside className="drawer" role="complementary" aria-label="人物详情">
@@ -397,161 +333,12 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
         </button>
       </div>
       <div className="drawer-body">
-        {editing && form ? (
-          <form className="drawer-form" onSubmit={(e) => void handleSave(e)}>
-            <div className="form-field">
-              <span className="form-label">头像</span>
-              <div className="avatar-editor">
-                <div className="avatar-preview">
-                  {form.avatarUrl ? (
-                    <img src={form.avatarUrl} alt="头像预览" />
-                  ) : (
-                    <DefaultAvatar gender={form.gender} />
-                  )}
-                </div>
-                <div className="avatar-actions">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    tabIndex={-1}
-                    className="visually-hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0]
-                      e.target.value = ''
-                      void handleFile(file)
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={uploading || saving}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    {uploading ? '上传中…' : form.avatarUrl ? '更换头像' : '选择图片'}
-                  </button>
-                  {form.avatarUrl && (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={uploading || saving}
-                      onClick={() => patchForm({ avatarUrl: '' })}
-                    >
-                      移除头像
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="drawer-edit-name">
-                姓名
-              </label>
-              <input
-                id="drawer-edit-name"
-                type="text"
-                maxLength={50}
-                value={form.name}
-                onChange={(e) => patchForm({ name: e.target.value })}
-              />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="drawer-edit-gender">
-                性别
-              </label>
-              <select
-                id="drawer-edit-gender"
-                value={form.gender}
-                onChange={(e) => patchForm({ gender: e.target.value as Gender })}
-              >
-                <option value="male">男</option>
-                <option value="female">女</option>
-                <option value="unknown">未知</option>
-              </select>
-            </div>
-            <BirthDateInput
-              label="出生日期"
-              value={form.birthDate}
-              calendar={form.birthCalendar}
-              leapMonth={form.birthLeapMonth}
-              onChange={(next) =>
-                patchForm({
-                  birthDate: next.birthDate,
-                  birthCalendar: next.birthCalendar,
-                  birthLeapMonth: next.birthLeapMonth,
-                })
-              }
-            />
-            <PartialDateInput
-              label="死亡日期"
-              value={form.deathDate}
-              onChange={(value) => {
-                patchForm({
-                  deathDate: value,
-                  ...(isValidPartialDate(value) ? { isDeceased: true } : {}),
-                })
-              }}
-            />
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={deceased}
-                disabled={deathDateValid}
-                onChange={(e) => {
-                  if (e.target.checked) {
-                    patchForm({ isDeceased: true })
-                  } else {
-                    patchForm({ isDeceased: false, deathDate: '' })
-                  }
-                }}
-              />
-              <span>已故</span>
-              {deathDateValid && (
-                <span className="form-hint">已填写死亡日期，自动标记为已故</span>
-              )}
-            </label>
-            <div className="form-field">
-              <label className="form-label" htmlFor="drawer-edit-address">
-                家庭住址
-              </label>
-              <input
-                id="drawer-edit-address"
-                type="text"
-                maxLength={255}
-                value={form.address}
-                onChange={(e) => patchForm({ address: e.target.value })}
-              />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="drawer-edit-occupation">
-                工作
-              </label>
-              <input
-                id="drawer-edit-occupation"
-                type="text"
-                maxLength={100}
-                value={form.occupation}
-                onChange={(e) => patchForm({ occupation: e.target.value })}
-              />
-            </div>
-            {error && (
-              <div className="form-error" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="drawer-form-actions">
-              <button type="button" className="btn" onClick={cancelEdit} disabled={saving}>
-                取消
-              </button>
-              <button
-                type="submit"
-                className="btn primary"
-                disabled={saving || uploading}
-              >
-                {saving ? '保存中...' : '保存'}
-              </button>
-            </div>
-          </form>
+        {editing ? (
+          <PersonEditForm
+            person={person}
+            onCancel={() => setEditing(false)}
+            onSaved={handleSaved}
+          />
         ) : (
           <>
             <div className="detail-profile">
@@ -564,6 +351,15 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
               </div>
               <div className="detail-name">{person.name}</div>
               <div className="detail-sub">{GENDER_LABEL[person.gender]} · {ageText}</div>
+              {person.tags.length > 0 && (
+                <div className="detail-tags">
+                  {person.tags.map((tag) => (
+                    <span className="tag-chip-display" key={tag}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <dl className="detail-fields">
@@ -571,13 +367,35 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 <dt>性别</dt>
                 <dd>{GENDER_LABEL[person.gender]}</dd>
               </div>
+              {hasNameDetails && (
+                <>
+                  {hasValue(person.genealogyName) && (
+                    <div className="detail-row">
+                      <dt>谱名 / 名讳</dt>
+                      <dd>{person.genealogyName}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.courtesyName) && (
+                    <div className="detail-row">
+                      <dt>字 / 号</dt>
+                      <dd>{person.courtesyName}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.aliases) && (
+                    <div className="detail-row">
+                      <dt>别名 / 曾用名</dt>
+                      <dd>{person.aliases}</dd>
+                    </div>
+                  )}
+                </>
+              )}
               <div className="detail-row">
                 <dt>出生日期</dt>
-                <dd>{formatBirthDateDisplay(person)}</dd>
+                <dd>{birthText}</dd>
               </div>
               <div className="detail-row">
                 <dt>死亡日期</dt>
-                <dd>{displayValue(person.deathDate)}</dd>
+                <dd>{person.isDeceased ? deathText : '—'}</dd>
               </div>
               <div className="detail-row">
                 <dt>年龄/享年</dt>
@@ -587,15 +405,175 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 <dt>状态</dt>
                 <dd>{person.isDeceased ? '已故' : '在世'}</dd>
               </div>
-              <div className="detail-row">
-                <dt>家庭住址</dt>
-                <dd>{displayValue(person.address)}</dd>
-              </div>
-              <div className="detail-row">
-                <dt>工作</dt>
-                <dd>{displayValue(person.occupation)}</dd>
-              </div>
             </dl>
+
+            {hasLineage && (
+              <section className="detail-section">
+                <h3 className="detail-section-title">排行与世系</h3>
+                <dl className="detail-fields">
+                  {hasValue(person.rankInFamily) && (
+                    <div className="detail-row">
+                      <dt>排行</dt>
+                      <dd>{person.rankInFamily}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.generationName) && (
+                    <div className="detail-row">
+                      <dt>字辈</dt>
+                      <dd>{person.generationName}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.branch) && (
+                    <div className="detail-row">
+                      <dt>支系 / 房派</dt>
+                      <dd>{person.branch}</dd>
+                    </div>
+                  )}
+                  {person.generationNumber !== null && (
+                    <div className="detail-row">
+                      <dt>世代 / 世次</dt>
+                      <dd>第 {person.generationNumber} 世</dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+            )}
+
+            {hasGeography && (
+              <section className="detail-section">
+                <h3 className="detail-section-title">居住与地理</h3>
+                <dl className="detail-fields">
+                  {(hasValue(person.address) || hasCoords) && (
+                    <div className="detail-row">
+                      <dt>现居住地 / 家庭住址</dt>
+                      <dd>
+                        <div>{displayValue(person.address)}</div>
+                        {hasCoords && (
+                          <div className="detail-coords">
+                            <span>
+                              坐标：{formatLatLng(person.addressLat as number, person.addressLng as number)}
+                            </span>
+                            <button
+                              type="button"
+                              className="link-btn detail-map-btn"
+                              onClick={() => setMapOpen(true)}
+                            >
+                              查看地图
+                            </button>
+                          </div>
+                        )}
+                      </dd>
+                    </div>
+                  )}
+                  {hasValue(person.nativePlace) && (
+                    <div className="detail-row">
+                      <dt>籍贯 / 祖籍</dt>
+                      <dd>{person.nativePlace}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.birthPlace) && (
+                    <div className="detail-row">
+                      <dt>出生地</dt>
+                      <dd>{person.birthPlace}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.deathPlace) && (
+                    <div className="detail-row">
+                      <dt>死亡地</dt>
+                      <dd>{person.deathPlace}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.burialPlace) && (
+                    <div className="detail-row">
+                      <dt>安葬地 / 墓址</dt>
+                      <dd>{person.burialPlace}</dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+            )}
+
+            {hasCareer && (
+              <section className="detail-section">
+                <h3 className="detail-section-title">职业与生平</h3>
+                <dl className="detail-fields">
+                  {hasValue(person.occupation) && (
+                    <div className="detail-row">
+                      <dt>工作单位 / 职业</dt>
+                      <dd>{person.occupation}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.education) && (
+                    <div className="detail-row">
+                      <dt>学历</dt>
+                      <dd>{person.education}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.title) && (
+                    <div className="detail-row">
+                      <dt>职务 / 职称</dt>
+                      <dd>{person.title}</dd>
+                    </div>
+                  )}
+                </dl>
+                {hasValue(person.achievements) && (
+                  <div className="detail-text-block">
+                    <div className="detail-text-label">主要成就</div>
+                    <p>{person.achievements}</p>
+                  </div>
+                )}
+                {hasValue(person.bio) && (
+                  <div className="detail-text-block">
+                    <div className="detail-text-label">人物简介 / 生平事迹</div>
+                    <p>{person.bio}</p>
+                  </div>
+                )}
+                {hasValue(person.notes) && (
+                  <div className="detail-text-block">
+                    <div className="detail-text-label">备注</div>
+                    <p>{person.notes}</p>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {hasContact && (
+              <section className="detail-section">
+                <div className="detail-section-head">
+                  <h3 className="detail-section-title">联系方式（隐私）</h3>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setShowContact((prev) => !prev)}
+                  >
+                    {showContact ? '隐藏' : '显示'}
+                  </button>
+                </div>
+                <div className="privacy-hint">
+                  联系方式仅在查看时显示，默认脱敏；本地数据库明文保存，请勿分享给无关人员。
+                </div>
+                <dl className="detail-fields">
+                  {hasValue(person.phone) && (
+                    <div className="detail-row">
+                      <dt>联系电话</dt>
+                      <dd>{showContact ? person.phone : maskPhone(person.phone)}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.wechat) && (
+                    <div className="detail-row">
+                      <dt>微信</dt>
+                      <dd>{showContact ? person.wechat : maskWechat(person.wechat)}</dd>
+                    </div>
+                  )}
+                  {hasValue(person.email) && (
+                    <div className="detail-row">
+                      <dt>邮箱</dt>
+                      <dd>{showContact ? person.email : maskEmail(person.email)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </section>
+            )}
 
             <section className="detail-section">
               <div className="detail-section-head">
@@ -628,6 +606,11 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                             >
                               {other?.name ?? '未知人物'}
                             </button>
+                            {rel.spouseOrder !== null && (
+                              <span className="relation-tag order-tag">
+                                第 {rel.spouseOrder} 位
+                              </span>
+                            )}
                             <span className={`relation-tag ${rel.isDivorced ? 'divorced' : ''}`}>
                               {rel.isDivorced ? '离异' : '正常'}
                             </span>
@@ -713,6 +696,11 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                             >
                               {other?.name ?? '未知人物'}
                             </button>
+                            {rel.childOrder !== null && (
+                              <span className="relation-tag order-tag">
+                                排行 {rel.childOrder}
+                              </span>
+                            )}
                           </div>
                         </div>
                         <div className="relation-actions">
@@ -737,6 +725,8 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
                 </div>
               )}
             </section>
+
+            <PersonRecordsSection personId={personId} />
           </>
         )}
       </div>
@@ -756,10 +746,21 @@ function DetailDrawerContent({ person }: DetailDrawerContentProps) {
         </div>
       )}
 
+      {mapOpen && hasCoords && (
+        <MapPickerModal
+          initialLat={person.addressLat}
+          initialLng={person.addressLng}
+          address={person.address ?? ''}
+          readOnly
+          onSelect={() => {}}
+          onClose={() => setMapOpen(false)}
+        />
+      )}
+
       {confirmDelete && (
         <ConfirmDialog
           title="删除人物"
-          message={`确定删除「${person.name}」吗？\n将同时删除 ${relatedCount} 条相关关系，是否继续？`}
+          message={deleteLines}
           confirmText={deleting ? '删除中…' : '确认'}
           danger
           disabled={deleting}

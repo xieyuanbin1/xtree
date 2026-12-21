@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { api } from '../api/client'
 import type {
-  Canvas, Person, PersonInput, Relationship, RelationshipInput, RelationshipUpdateInput,
+  Canvas, Person, PersonEvent, PersonEventInput, PersonInput, PersonMedia,
+  PersonSource, PersonSourceInput, Relationship, RelationshipInput, RelationshipUpdateInput,
 } from '../types'
 import { readSavedCanvasId, saveCanvasId } from '../utils/canvasStorage'
 
@@ -10,6 +11,9 @@ interface GraphState {
   currentCanvasId: string | null
   persons: Record<string, Person>
   relationships: Record<string, Relationship>
+  events: Record<string, PersonEvent>
+  sources: Record<string, PersonSource>
+  media: Record<string, PersonMedia>
   selectedPersonId: string | null
   selectedPersonIds: string[]
   selectedEdgeId: string | null
@@ -37,6 +41,15 @@ interface GraphState {
   updatePerson: (id: string, input: PersonInput) => Promise<Person>
   deletePerson: (id: string) => Promise<void>
   uploadAvatar: (file: File) => Promise<string>
+  createEvent: (personId: string, input: PersonEventInput) => Promise<PersonEvent>
+  updateEvent: (id: string, input: PersonEventInput) => Promise<PersonEvent>
+  deleteEvent: (id: string) => Promise<void>
+  createSource: (personId: string, input: PersonSourceInput) => Promise<PersonSource>
+  updateSource: (id: string, input: PersonSourceInput) => Promise<PersonSource>
+  deleteSource: (id: string) => Promise<void>
+  uploadMedia: (personId: string, file: File, title?: string) => Promise<PersonMedia>
+  updateMediaTitle: (id: string, title: string) => Promise<PersonMedia>
+  deleteMedia: (id: string) => Promise<void>
   createRelationship: (input: RelationshipInput) => Promise<Relationship>
   updateRelationship: (id: string, input: RelationshipUpdateInput) => Promise<Relationship>
   deleteRelationship: (id: string) => Promise<void>
@@ -78,6 +91,9 @@ function emptyGraphState() {
   return {
     persons: {} as Record<string, Person>,
     relationships: {} as Record<string, Relationship>,
+    events: {} as Record<string, PersonEvent>,
+    sources: {} as Record<string, PersonSource>,
+    media: {} as Record<string, PersonMedia>,
     selectedPersonId: null,
     selectedPersonIds: [] as string[],
     selectedEdgeId: null,
@@ -95,6 +111,9 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   currentCanvasId: null,
   persons: {},
   relationships: {},
+  events: {},
+  sources: {},
+  media: {},
   selectedPersonId: null,
   selectedPersonIds: [],
   selectedEdgeId: null,
@@ -178,6 +197,9 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       set({
         persons: toRecord(graph.persons),
         relationships: toRecord(graph.relationships),
+        events: toRecord(graph.events ?? []),
+        sources: toRecord(graph.sources ?? []),
+        media: toRecord(graph.media ?? []),
         loading: false,
         loadError: null,
       })
@@ -427,6 +449,18 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
         }
         relationships[rid] = r
       }
+      const events = { ...s.events }
+      const sources = { ...s.sources }
+      const media = { ...s.media }
+      for (const [eid, event] of Object.entries(events)) {
+        if (event.personId === id) delete events[eid]
+      }
+      for (const [sid, source] of Object.entries(sources)) {
+        if (source.personId === id) delete sources[sid]
+      }
+      for (const [mid, item] of Object.entries(media)) {
+        if (item.personId === id) delete media[mid]
+      }
       const selectedRemoved = s.selectedPersonId === id
       const selectedPersonIds = s.selectedPersonIds.includes(id)
         ? s.selectedPersonIds.filter((pid) => pid !== id)
@@ -434,6 +468,9 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
       return {
         persons,
         relationships,
+        events,
+        sources,
+        media,
         selectedPersonId: selectedRemoved ? null : s.selectedPersonId,
         selectedPersonIds,
         drawerOpen: selectedRemoved ? false : s.drawerOpen,
@@ -445,6 +482,114 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
   uploadAvatar: async (file) => {
     const { url } = await api.uploadAvatar(file)
     return url
+  },
+
+  createEvent: async (personId, input) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const event = await api.createEvent(canvasId, personId, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { events: { ...s.events, [event.id]: event } }
+      })
+    }
+    return event
+  },
+
+  updateEvent: async (id, input) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const event = await api.updateEvent(canvasId, id, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { events: { ...s.events, [id]: event } }
+      })
+    }
+    return event
+  },
+
+  deleteEvent: async (id) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    await api.deleteEvent(canvasId, id)
+    if (get().currentCanvasId !== canvasId) return
+    set((s) => {
+      if (s.currentCanvasId !== canvasId) return s
+      const events = { ...s.events }
+      delete events[id]
+      return { events }
+    })
+  },
+
+  createSource: async (personId, input) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const source = await api.createSource(canvasId, personId, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { sources: { ...s.sources, [source.id]: source } }
+      })
+    }
+    return source
+  },
+
+  updateSource: async (id, input) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const source = await api.updateSource(canvasId, id, input)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { sources: { ...s.sources, [id]: source } }
+      })
+    }
+    return source
+  },
+
+  deleteSource: async (id) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    await api.deleteSource(canvasId, id)
+    if (get().currentCanvasId !== canvasId) return
+    set((s) => {
+      if (s.currentCanvasId !== canvasId) return s
+      const sources = { ...s.sources }
+      delete sources[id]
+      return { sources }
+    })
+  },
+
+  uploadMedia: async (personId, file, title = '') => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const media = await api.uploadMedia(canvasId, personId, file, title)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { media: { ...s.media, [media.id]: media } }
+      })
+    }
+    return media
+  },
+
+  updateMediaTitle: async (id, title) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    const media = await api.updateMedia(canvasId, id, title)
+    if (get().currentCanvasId === canvasId) {
+      set((s) => {
+        if (s.currentCanvasId !== canvasId) return s
+        return { media: { ...s.media, [id]: media } }
+      })
+    }
+    return media
+  },
+
+  deleteMedia: async (id) => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    await api.deleteMedia(canvasId, id)
+    if (get().currentCanvasId !== canvasId) return
+    set((s) => {
+      if (s.currentCanvasId !== canvasId) return s
+      const media = { ...s.media }
+      delete media[id]
+      return { media }
+    })
   },
 
   createRelationship: async (input) => {

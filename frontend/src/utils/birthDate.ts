@@ -66,8 +66,14 @@ export function getLunarBirthDateError(
   date: string,
   leap = false,
   now: Date = new Date(),
+  fieldLabel = '出生日期',
 ): string | null {
-  if (!date.trim()) return leap ? '未填写农历日期时不能设置闰月' : null
+  const futureMessage = `${fieldLabel}不能晚于今天`
+  const emptyLeapMessage =
+    fieldLabel === '出生日期'
+      ? '未填写农历日期时不能设置闰月'
+      : `未填写${fieldLabel}时不能设置闰月`
+  if (!date.trim()) return leap ? emptyLeapMessage : null
 
   const yearMatch = /^(\d{4})(?:-|$)/.exec(date)
   if (yearMatch) {
@@ -80,7 +86,7 @@ export function getLunarBirthDateError(
   if (!parts) return '请补全或检查农历日期'
 
   if (parts.precision === 'year') {
-    return isValidLunarPartialDate(date, false, now) ? null : '出生日期不能晚于今天'
+    return isValidLunarPartialDate(date, false, now) ? null : futureMessage
   }
 
   const leapMonth = getLunarLeapMonth(parts.year)
@@ -95,23 +101,32 @@ export function getLunarBirthDateError(
     if (parts.day > dayCount) return `该月没有${formatLunarDay(parts.day)}`
   }
 
-  if (!isValidLunarPartialDate(date, leap, now)) return '出生日期不能晚于今天'
+  if (!isValidLunarPartialDate(date, leap, now)) return futureMessage
   return null
 }
 
-/** User-facing validation message for a birth date in either calendar, or null when valid. */
+/** User-facing validation message for a date in either calendar, or null when valid. */
 export function getBirthDateError(
   date: string,
   calendar: BirthCalendar,
   leap = false,
   now: Date = new Date(),
+  fieldLabel = '出生日期',
 ): string | null {
+  const solarLeapMessage =
+    fieldLabel === '出生日期'
+      ? '公历出生日期不能设置闰月'
+      : `公历${fieldLabel}不能设置闰月`
+  const emptyLunarLeapMessage =
+    fieldLabel === '出生日期'
+      ? '未填写农历日期时不能设置闰月'
+      : `未填写${fieldLabel}时不能设置闰月`
   if (!date.trim()) {
     if (!leap) return null
-    return calendar === 'lunar' ? '未填写农历日期时不能设置闰月' : '公历出生日期不能设置闰月'
+    return calendar === 'lunar' ? emptyLunarLeapMessage : solarLeapMessage
   }
-  if (calendar === 'lunar') return getLunarBirthDateError(date, leap, now)
-  if (leap) return '公历出生日期不能设置闰月'
+  if (calendar === 'lunar') return getLunarBirthDateError(date, leap, now, fieldLabel)
+  if (leap) return solarLeapMessage
   return isValidBirthDate(date, 'solar', false, now)
     ? null
     : '日期格式不完整或无效，请补全或重新选择'

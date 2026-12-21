@@ -26,6 +26,7 @@ interface Props {
   onChange: (next: BirthDateValue) => void
   label?: string
   hint?: string
+  fieldLabel?: string
 }
 
 interface DraftState {
@@ -40,6 +41,7 @@ export default function BirthDateInput({
   onChange,
   label = '出生日期',
   hint,
+  fieldLabel = '出生日期',
 }: Props) {
   const hintId = useId()
   const [state, setState] = useState<DraftState>(() => ({
@@ -51,6 +53,7 @@ export default function BirthDateInput({
     },
   }))
   const [conversionWarning, setConversionWarning] = useState(false)
+  const [lunarNow] = useState(() => new Date())
 
   // Sync external changes during render, mirroring PartialDateInput. When the
   // parent echoes back a value we emitted (same source), keep the local draft
@@ -155,7 +158,7 @@ export default function BirthDateInput({
   }
 
   const lunarError =
-    calendar === 'lunar' ? getBirthDateError(value, 'lunar', leapMonth) : null
+    calendar === 'lunar' ? getBirthDateError(value, 'lunar', leapMonth, lunarNow, fieldLabel) : null
   const solarPreview =
     calendar === 'lunar' && !lunarError ? lunarToSolar(value, leapMonth) : null
   const showYear = precision !== 'none'
@@ -166,7 +169,11 @@ export default function BirthDateInput({
   return (
     <div className="form-field birth-date-input">
       <span className="form-label">{label}</span>
-      <div className="calendar-toggle" role="group" aria-label="出生历法">
+      <div
+        className="calendar-toggle"
+        role="group"
+        aria-label={fieldLabel === '出生日期' ? '出生历法' : `${fieldLabel}历法`}
+      >
         <button
           type="button"
           className={calendar === 'solar' ? 'active' : ''}

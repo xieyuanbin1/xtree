@@ -1,5 +1,5 @@
 import type { BirthCalendar } from '../types'
-import { calcLunarAgeText } from './lunar'
+import { calcLunarAgeText, lunarToSolar } from './lunar'
 
 interface Parts {
   year: number
@@ -77,14 +77,20 @@ export function calcAgeText(
   now: Date = new Date(),
   birthCalendar: BirthCalendar = 'solar',
   birthLeapMonth = false,
+  deathCalendar: BirthCalendar = 'solar',
+  deathLeapMonth = false,
 ): string {
+  let deathSolar = deathDate
+  if (deathDate && deathCalendar === 'lunar') {
+    deathSolar = lunarToSolar(deathDate, deathLeapMonth)
+  }
   if (birthCalendar === 'lunar') {
-    return calcLunarAgeText(birthDate, birthLeapMonth, deathDate, isDeceased, now)
+    return calcLunarAgeText(birthDate, birthLeapMonth, deathSolar, isDeceased, now)
   }
   const birth = birthDate ? parsePartialDate(birthDate) : null
   if (!birth || birth.precision !== 'day') return '—'
   if (isDeceased) {
-    const death = deathDate ? parsePartialDate(deathDate) : null
+    const death = deathSolar ? parsePartialDate(deathSolar) : null
     if (!death || death.precision !== 'day') return '—'
     return `享年 ${ageBetween(birth, death.year, death.month, death.day)} 岁`
   }

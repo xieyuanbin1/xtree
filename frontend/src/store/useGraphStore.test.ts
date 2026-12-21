@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import type {
-  Canvas, Graph, Person, PersonInput, Relationship, RelationshipInput,
+  Canvas, Graph, Person, PersonEvent, PersonEventInput, PersonInput,
+  PersonMedia, PersonSource, PersonSourceInput, Relationship, RelationshipInput,
 } from '../types'
 import { __resetGraphStoreForTests, useGraphStore } from './useGraphStore'
 
@@ -20,6 +21,15 @@ vi.mock('../api/client', () => ({
     createRelationship: vi.fn(),
     updateRelationship: vi.fn(),
     deleteRelationship: vi.fn(),
+    createEvent: vi.fn(),
+    updateEvent: vi.fn(),
+    deleteEvent: vi.fn(),
+    createSource: vi.fn(),
+    updateSource: vi.fn(),
+    deleteSource: vi.fn(),
+    uploadMedia: vi.fn(),
+    updateMedia: vi.fn(),
+    deleteMedia: vi.fn(),
   },
 }))
 
@@ -40,13 +50,41 @@ function makePerson(overrides: Partial<Person> = {}): Person {
     name: '测试',
     avatarUrl: null,
     gender: 'unknown',
+    genealogyName: null,
+    courtesyName: null,
+    aliases: null,
     birthDate: null,
     birthCalendar: 'solar',
     birthLeapMonth: false,
+    birthDateApprox: false,
+    birthTime: null,
     deathDate: null,
+    deathCalendar: 'solar',
+    deathLeapMonth: false,
+    deathDateApprox: false,
+    deathTime: null,
     isDeceased: false,
     address: null,
+    addressLat: null,
+    addressLng: null,
+    nativePlace: null,
+    birthPlace: null,
+    deathPlace: null,
+    burialPlace: null,
+    rankInFamily: null,
+    generationName: null,
+    branch: null,
+    generationNumber: null,
     occupation: null,
+    education: null,
+    title: null,
+    achievements: null,
+    bio: null,
+    notes: null,
+    phone: null,
+    wechat: null,
+    email: null,
+    tags: [],
     x: 0,
     y: 0,
     createdAt: '2026-01-01T00:00:00Z',
@@ -67,6 +105,8 @@ function makeRelationship(overrides: Partial<Relationship> = {}): Relationship {
     divorceDate: null,
     parentType: null,
     parentRole: null,
+    childOrder: null,
+    spouseOrder: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -77,13 +117,41 @@ const personInput: PersonInput = {
   name: '新人物',
   avatarUrl: '',
   gender: 'unknown',
+  genealogyName: '',
+  courtesyName: '',
+  aliases: '',
   birthDate: '',
   birthCalendar: 'solar',
   birthLeapMonth: false,
+  birthDateApprox: false,
+  birthTime: '',
   deathDate: '',
+  deathCalendar: 'solar',
+  deathLeapMonth: false,
+  deathDateApprox: false,
+  deathTime: '',
   isDeceased: false,
   address: '',
+  addressLat: null,
+  addressLng: null,
+  nativePlace: '',
+  birthPlace: '',
+  deathPlace: '',
+  burialPlace: '',
+  rankInFamily: '',
+  generationName: '',
+  branch: '',
+  generationNumber: null,
   occupation: '',
+  education: '',
+  title: '',
+  achievements: '',
+  bio: '',
+  notes: '',
+  phone: '',
+  wechat: '',
+  email: '',
+  tags: [],
   x: 0,
   y: 0,
 }
@@ -97,6 +165,8 @@ const relationshipInput: RelationshipInput = {
   divorceDate: '',
   parentType: '',
   parentRole: '',
+  childOrder: null,
+  spouseOrder: null,
 }
 
 interface Deferred<T> {
@@ -151,6 +221,9 @@ beforeEach(() => {
     currentCanvasId: canvasA.id,
     persons: {},
     relationships: {},
+    events: {},
+    sources: {},
+    media: {},
     selectedPersonId: null,
     selectedPersonIds: [],
     selectedEdgeId: null,
@@ -1151,20 +1224,7 @@ describe('persisted position lifecycle', () => {
   it('initializes baseline from createPerson', async () => {
     const created = makePerson({ id: 'p2', x: 3, y: 4 })
     vi.mocked(api.createPerson).mockResolvedValueOnce(created)
-    await useGraphStore.getState().createPerson({
-      name: '新人物',
-      avatarUrl: '',
-      gender: 'unknown',
-      birthDate: '',
-      birthCalendar: 'solar',
-      birthLeapMonth: false,
-      deathDate: '',
-      isDeceased: false,
-      address: '',
-      occupation: '',
-      x: 3,
-      y: 4,
-    })
+    await useGraphStore.getState().createPerson({ ...personInput, x: 3, y: 4 })
 
     useGraphStore.getState().movePersonLocal('p2', 9, 9)
     vi.mocked(api.updatePosition).mockRejectedValueOnce(new Error('失败'))
@@ -1172,5 +1232,180 @@ describe('persisted position lifecycle', () => {
 
     expect(positionOf('p2')).toEqual({ x: 3, y: 4 })
     expect(api.createPerson).toHaveBeenCalledWith('c1', expect.objectContaining({ name: '新人物' }))
+  })
+})
+
+
+function makeEvent(overrides: Partial<PersonEvent> = {}): PersonEvent {
+  return {
+    id: 'e1',
+    canvasId: 'c1',
+    personId: 'p1',
+    type: 'migration',
+    title: '迁居',
+    eventDate: '1990-05',
+    location: '上海',
+    description: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeSource(overrides: Partial<PersonSource> = {}): PersonSource {
+  return {
+    id: 's1',
+    canvasId: 'c1',
+    personId: 'p1',
+    sourceType: 'genealogy',
+    title: '族谱',
+    provider: null,
+    reliability: 'medium',
+    description: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeMedia(overrides: Partial<PersonMedia> = {}): PersonMedia {
+  return {
+    id: 'm1',
+    canvasId: 'c1',
+    personId: 'p1',
+    mediaType: 'image',
+    title: '照片',
+    url: '/uploads/a.jpg',
+    fileName: 'a.jpg',
+    mimeType: 'image/jpeg',
+    sizeBytes: 100,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+const eventInput: PersonEventInput = {
+  type: 'career',
+  title: '任职',
+  eventDate: '1980',
+  location: '',
+  description: '',
+}
+
+const sourceInput: PersonSourceInput = {
+  sourceType: 'oral',
+  title: '口述',
+  provider: '',
+  reliability: 'low',
+  description: '',
+}
+
+describe('person records lifecycle', () => {
+  it('loads records from graph and applies CRUD actions to state', async () => {
+    const event = makeEvent()
+    const source = makeSource()
+    const media = makeMedia()
+    vi.mocked(api.getGraph).mockResolvedValueOnce({
+      persons: [makePerson()],
+      relationships: [],
+      events: [event],
+      sources: [source],
+      media: [media],
+    })
+    await useGraphStore.getState().loadGraph()
+    let state = useGraphStore.getState()
+    expect(state.events.e1).toEqual(event)
+    expect(state.sources.s1).toEqual(source)
+    expect(state.media.m1).toEqual(media)
+
+    const createdEvent = makeEvent({ id: 'e2', title: '任职' })
+    vi.mocked(api.createEvent).mockResolvedValueOnce(createdEvent)
+    await useGraphStore.getState().createEvent('p1', eventInput)
+    expect(api.createEvent).toHaveBeenCalledWith('c1', 'p1', eventInput)
+    expect(useGraphStore.getState().events.e2).toEqual(createdEvent)
+
+    const updatedEvent = { ...createdEvent, title: '新任职' }
+    vi.mocked(api.updateEvent).mockResolvedValueOnce(updatedEvent)
+    await useGraphStore.getState().updateEvent('e2', eventInput)
+    expect(api.updateEvent).toHaveBeenCalledWith('c1', 'e2', eventInput)
+    expect(useGraphStore.getState().events.e2.title).toBe('新任职')
+
+    vi.mocked(api.deleteEvent).mockResolvedValueOnce({ id: 'e2' })
+    await useGraphStore.getState().deleteEvent('e2')
+    expect(useGraphStore.getState().events.e2).toBeUndefined()
+
+    const createdSource = makeSource({ id: 's2', title: '口述' })
+    vi.mocked(api.createSource).mockResolvedValueOnce(createdSource)
+    await useGraphStore.getState().createSource('p1', sourceInput)
+    expect(api.createSource).toHaveBeenCalledWith('c1', 'p1', sourceInput)
+    expect(useGraphStore.getState().sources.s2).toEqual(createdSource)
+
+    const updatedSource = { ...createdSource, title: '新口述' }
+    vi.mocked(api.updateSource).mockResolvedValueOnce(updatedSource)
+    await useGraphStore.getState().updateSource('s2', sourceInput)
+    expect(api.updateSource).toHaveBeenCalledWith('c1', 's2', sourceInput)
+    expect(useGraphStore.getState().sources.s2.title).toBe('新口述')
+
+    vi.mocked(api.deleteSource).mockResolvedValueOnce({ id: 's2' })
+    await useGraphStore.getState().deleteSource('s2')
+    expect(useGraphStore.getState().sources.s2).toBeUndefined()
+
+    const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' })
+    const uploaded = makeMedia({ id: 'm2', title: '新照片' })
+    vi.mocked(api.uploadMedia).mockResolvedValueOnce(uploaded)
+    await useGraphStore.getState().uploadMedia('p1', file, ' 新照片 ')
+    expect(api.uploadMedia).toHaveBeenCalledWith('c1', 'p1', file, ' 新照片 ')
+    expect(useGraphStore.getState().media.m2).toEqual(uploaded)
+
+    const renamed = { ...uploaded, title: '改名' }
+    vi.mocked(api.updateMedia).mockResolvedValueOnce(renamed)
+    await useGraphStore.getState().updateMediaTitle('m2', '改名')
+    expect(api.updateMedia).toHaveBeenCalledWith('c1', 'm2', '改名')
+    expect(useGraphStore.getState().media.m2.title).toBe('改名')
+
+    vi.mocked(api.deleteMedia).mockResolvedValueOnce({ id: 'm2' })
+    await useGraphStore.getState().deleteMedia('m2')
+    expect(useGraphStore.getState().media.m2).toBeUndefined()
+
+    state = useGraphStore.getState()
+    expect(state.events.e1).toBeDefined()
+    expect(state.sources.s1).toBeDefined()
+    expect(state.media.m1).toBeDefined()
+  })
+
+  it('ignores stale canvas record responses', async () => {
+    await seedPerson(makePerson())
+    const pending = deferred<PersonEvent>()
+    vi.mocked(api.createEvent).mockReturnValueOnce(pending.promise)
+    const creating = useGraphStore.getState().createEvent('p1', eventInput)
+    await switchToB({ persons: [makePerson({ id: 'p2', canvasId: 'c2' })], relationships: [] })
+    pending.resolve(makeEvent({ id: 'stale', canvasId: 'c1' }))
+    await creating
+    expect(useGraphStore.getState().events.stale).toBeUndefined()
+  })
+
+  it('deletePerson clears records that belong to the deleted person only', async () => {
+    useGraphStore.setState({
+      persons: { p1: makePerson(), p2: makePerson({ id: 'p2' }) },
+      events: {
+        e1: makeEvent({ id: 'e1', personId: 'p1' }),
+        e2: makeEvent({ id: 'e2', personId: 'p2' }),
+      },
+      sources: {
+        s1: makeSource({ id: 's1', personId: 'p1' }),
+        s2: makeSource({ id: 's2', personId: 'p2' }),
+      },
+      media: {
+        m1: makeMedia({ id: 'm1', personId: 'p1' }),
+        m2: makeMedia({ id: 'm2', personId: 'p2' }),
+      },
+    })
+    vi.mocked(api.deletePerson).mockResolvedValueOnce({ id: 'p1' })
+    await useGraphStore.getState().deletePerson('p1')
+    const state = useGraphStore.getState()
+    expect(state.events).toEqual({ e2: expect.objectContaining({ id: 'e2' }) })
+    expect(state.sources).toEqual({ s2: expect.objectContaining({ id: 's2' }) })
+    expect(state.media).toEqual({ m2: expect.objectContaining({ id: 'm2' }) })
   })
 })

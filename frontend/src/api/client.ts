@@ -1,5 +1,6 @@
 import type {
-  Canvas, CanvasInput, Graph, Person, PersonInput, Relationship, RelationshipInput,
+  Canvas, CanvasInput, Graph, Person, PersonEvent, PersonEventInput, PersonInput,
+  PersonMedia, PersonSource, PersonSourceInput, Relationship, RelationshipInput,
   RelationshipUpdateInput,
 } from '../types'
 
@@ -74,6 +75,41 @@ export const api = {
     fd.append('file', file)
     return request<{ url: string }>('/uploads/avatar', { method: 'POST', body: fd })
   },
+
+  createEvent: (canvasId: string, personId: string, input: PersonEventInput) =>
+    request<PersonEvent>(
+      `/canvases/${canvasId}/persons/${personId}/events`,
+      jsonInit('POST', input),
+    ),
+  updateEvent: (canvasId: string, id: string, input: PersonEventInput) =>
+    request<PersonEvent>(`/canvases/${canvasId}/events/${id}`, jsonInit('PATCH', input)),
+  deleteEvent: (canvasId: string, id: string) =>
+    request<{ id: string }>(`/canvases/${canvasId}/events/${id}`, { method: 'DELETE' }),
+
+  createSource: (canvasId: string, personId: string, input: PersonSourceInput) =>
+    request<PersonSource>(
+      `/canvases/${canvasId}/persons/${personId}/sources`,
+      jsonInit('POST', input),
+    ),
+  updateSource: (canvasId: string, id: string, input: PersonSourceInput) =>
+    request<PersonSource>(`/canvases/${canvasId}/sources/${id}`, jsonInit('PATCH', input)),
+  deleteSource: (canvasId: string, id: string) =>
+    request<{ id: string }>(`/canvases/${canvasId}/sources/${id}`, { method: 'DELETE' }),
+
+  uploadMedia: async (canvasId: string, personId: string, file: File, title = '') => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (title.trim()) fd.append('title', title.trim())
+    return request<PersonMedia>(
+      `/canvases/${canvasId}/persons/${personId}/media`,
+      { method: 'POST', body: fd },
+    )
+  },
+  updateMedia: (canvasId: string, id: string, title: string) =>
+    request<PersonMedia>(`/canvases/${canvasId}/media/${id}`, jsonInit('PATCH', { title })),
+  deleteMedia: (canvasId: string, id: string) =>
+    request<{ id: string }>(`/canvases/${canvasId}/media/${id}`, { method: 'DELETE' }),
+
   createRelationship: (canvasId: string, input: RelationshipInput) =>
     request<Relationship>(
       `/canvases/${canvasId}/relationships`,

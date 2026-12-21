@@ -8,6 +8,7 @@ import {
   type FamilyGroup,
   type Rect,
 } from '../../utils/family'
+import { parentTypeOption } from '../../utils/parentType'
 
 export default function FamilyEdge({ id, data }: EdgeProps) {
   const selected = useGraphStore((s) => s.selectedEdgeId === id)
@@ -45,11 +46,11 @@ export default function FamilyEdge({ id, data }: EdgeProps) {
 
   if (!group || !geometry) return null
 
-  const adoptive = group.parentType === 'adoptive'
+  const option = parentTypeOption(group.parentType)
   const className = [
     'edge',
     'family',
-    adoptive ? 'adoptive' : 'biological',
+    option.value,
     selected ? 'selected' : '',
   ]
     .filter(Boolean)
@@ -76,14 +77,14 @@ export default function FamilyEdge({ id, data }: EdgeProps) {
           />
         </g>
       ))}
-      {adoptive && (
+      {option.edgeLabel && (
         <text
           x={geometry.labelX}
           y={geometry.labelY}
           textAnchor="middle"
-          className={`edge-label ${selected ? 'selected' : ''}`}
+          className={`edge-label ${option.value} ${selected ? 'selected' : ''}`}
         >
-          养
+          {option.edgeLabel}
         </text>
       )}
     </g>

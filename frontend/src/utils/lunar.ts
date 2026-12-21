@@ -312,22 +312,38 @@ export function isValidBirthDate(
   return parseSolarPartialDate(date) !== null
 }
 
-export function formatBirthDateDisplay(input: LunarDisplayInput): string {
-  const { birthDate, birthCalendar = 'solar', birthLeapMonth = false } = input
-  if (!birthDate || !birthDate.trim()) return '—'
-  if (birthCalendar !== 'lunar') return birthDate
-  const parts = parseLunarDate(birthDate, birthLeapMonth)
-  if (!parts) return birthDate
+export function formatCalendarDateDisplay(
+  date: string | null | undefined,
+  calendar: BirthCalendar = 'solar',
+  leapMonth = false,
+): string {
+  if (!date || !date.trim()) return '—'
+  if (calendar !== 'lunar') return date
+  const parts = parseLunarDate(date, leapMonth)
+  if (!parts) return date
   let text = `农历 ${pad4(parts.year)}年`
   if (parts.month) {
     text += ` ${formatLunarMonth(parts.month, parts.leap)}`
   }
   if (parts.day) {
     text += ` ${formatLunarDay(parts.day)}`
-    const solar = lunarToSolar(birthDate, parts.leap)
+    const solar = lunarToSolar(date, parts.leap)
     if (solar) text += `（公历 ${solar}）`
   }
   return text
+}
+
+export function formatBirthDateDisplay(input: LunarDisplayInput): string {
+  const { birthDate, birthCalendar = 'solar', birthLeapMonth = false } = input
+  return formatCalendarDateDisplay(birthDate, birthCalendar, birthLeapMonth)
+}
+
+export function formatDeathDateDisplay(
+  deathDate: string | null | undefined,
+  deathCalendar: BirthCalendar = 'solar',
+  deathLeapMonth = false,
+): string {
+  return formatCalendarDateDisplay(deathDate, deathCalendar, deathLeapMonth)
 }
 
 function effectiveBirthdayInYear(
