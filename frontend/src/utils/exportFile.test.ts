@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildExportFilename, sanitizeFilenamePart } from './exportFile'
+import { buildExportFilename, buildExportZipFilename, sanitizeFilenamePart } from './exportFile'
 
 describe('export filename helpers', () => {
   it('sanitizes unsafe filename characters and trims whitespace', () => {
@@ -16,5 +16,9 @@ describe('export filename helpers', () => {
     )
     expect(buildExportFilename('canvas', '', date)).toBe('xtree-canvas-20261221-090507.json')
     expect(buildExportFilename('all', '忽略', date)).toBe('xtree-all-20261221-090507.json')
+    expect(buildExportZipFilename('canvas', '我的/画布', date)).toBe(
+      'xtree-我的_画布-20261221-090507.zip',
+    )
+    expect(buildExportZipFilename('all', '忽略', date)).toBe('xtree-all-20261221-090507.zip')
   })
 })

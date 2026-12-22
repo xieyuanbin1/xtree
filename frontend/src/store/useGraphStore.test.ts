@@ -14,7 +14,10 @@ vi.mock('../api/client', () => ({
     deleteCanvas: vi.fn(),
     exportCanvas: vi.fn(),
     exportAll: vi.fn(),
+    exportCanvasZip: vi.fn(),
+    exportAllZip: vi.fn(),
     importData: vi.fn(),
+    importZip: vi.fn(),
     getGraph: vi.fn(),
     updatePosition: vi.fn(),
     createPerson: vi.fn(),
@@ -1467,6 +1470,59 @@ describe('export and import', () => {
     expect(state.persons.p9?.name).toBe('导入人物')
     expect(state.loading).toBe(false)
     expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
+
+  it('exports current and all canvases as ZIP blobs', async () => {
+    const canvasBlob = new Blob(['zip-canvas'], { type: 'application/zip' })
+    const allBlob = new Blob(['zip-all'], { type: 'application/zip' })
+    vi.mocked(api.exportCanvasZip).mockResolvedValueOnce(canvasBlob)
+    vi.mocked(api.exportAllZip).mockResolvedValueOnce(allBlob)
+    expect(await useGraphStore.getState().exportCurrentCanvasZip()).toBe(canvasBlob)
+    expect(api.exportCanvasZip).toHaveBeenCalledWith('c1')
+    expect(await useGraphStore.getState().exportAllCanvasesZip()).toBe(allBlob)
+    expect(api.exportAllZip).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects ZIP export when no canvas is selected', async () => {
+    useGraphStore.setState({ currentCanvasId: null })
+    await expect(useGraphStore.getState().exportCurrentCanvasZip()).rejects.toThrow('未选择画布')
+    expect(api.exportCanvasZip).not.toHaveBeenCalled()
+  })
+
+  it('imports ZIP file, refreshes canvases and switches to the imported canvas', async () => {
+    const importedCanvas = makeCanvas({ id: 'c3', name: '画布一（导入）' })
+    const result = {
+      canvases: [importedCanvas],
+      personCount: 1,
+      relationshipCount: 0,
+      eventCount: 0,
+      sourceCount: 0,
+      mediaCount: 1,
+      resourceCount: 2,
+      missingResourceCount: 0,
+    }
+    const importedPerson = makePerson({ id: 'p9', canvasId: 'c3', name: 'ZIP人物' })
+    const file = new File(['zip-bytes'], 'export.zip', { type: 'application/zip' })
+    vi.mocked(api.importZip).mockResolvedValueOnce(result)
+    vi.mocked(api.getCanvases).mockResolvedValueOnce([canvasA, importedCanvas])
+    vi.mocked(api.getGraph).mockResolvedValueOnce({ persons: [importedPerson], relationships: [] })
+
+    const res = await useGraphStore.getState().importZipData(file)
+    expect(api.importZip).toHaveBeenCalledWith(file)
+    expect(res).toEqual(result)
+    const state = useGraphStore.getState()
+    expect(state.canvases.map((c) => c.id)).toEqual(['c1', 'c3'])
+    expect(state.currentCanvasId).toBe('c3')
+    expect(state.persons.p9?.name).toBe('ZIP人物')
+    expect(storage.getItem('xtree.currentCanvasId')).toBe('c3')
+  })
+
+  it('leaves the current canvas unchanged when ZIP import rejects', async () => {
+    await seedPerson(makePerson())
+    const file = new File(['bad'], 'bad.zip', { type: 'application/zip' })
+    vi.mocked(api.importZip).mockRejectedValueOnce(new Error('压缩包格式错误'))
+    await expect(useGraphStore.getState().importZipData(file)).rejects.toThrow('压缩包格式错误')
+    expect(useGraphStore.getState().currentCanvasId).toBe('c1')
   })
 
   it('leaves the current canvas unchanged when the import API rejects', async () => {

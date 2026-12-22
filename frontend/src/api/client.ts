@@ -43,6 +43,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data
 }
 
+async function requestBlob(path: string): Promise<Blob> {
+  let res: Response
+  try {
+    res = await fetch(BASE + path)
+  } catch {
+    throw new ApiError('无法连接服务器，请检查后端是否启动', -1, 0)
+  }
+  if (!res.ok) {
+    let message = '请求失败'
+    let code = -1
+    try {
+      const body = (await res.json()) as Partial<Envelope<unknown>>
+      if (body.message) message = body.message
+      if (typeof body.code === 'number') code = body.code
+    } catch {
+      // Non-JSON error response; keep the default message.
+    }
+    throw new ApiError(message, code, res.status)
+  }
+  try {
+    return await res.blob()
+  } catch {
+    throw new ApiError('服务响应异常', -1, res.status)
+  }
+}
+
 const jsonInit = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { 'Content-Type': 'application/json' },
@@ -60,8 +86,17 @@ export const api = {
   exportCanvas: (canvasId: string) =>
     request<ExportDocument>(`/canvases/${canvasId}/export`),
   exportAll: () => request<ExportDocument>('/export'),
+  exportCanvasZip: (canvasId: string) =>
+    requestBlob(`/canvases/${canvasId}/export/zip`),
+  exportAllZip: () => requestBlob('/export/zip'),
   importData: (doc: unknown) =>
     request<ImportResult>('/import', jsonInit('POST', doc)),
+  importZip: (file: File) =>
+    request<ImportResult>('/import/zip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip' },
+      body: file,
+    }),
 
   getGraph: (canvasId: string) => request<Graph>(`/canvases/${canvasId}/graph`),
   createPerson: (canvasId: string, input: PersonInput) =>

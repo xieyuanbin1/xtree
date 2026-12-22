@@ -236,4 +236,6 @@ export interface ImportResult {
   eventCount: number
   sourceCount: number
   mediaCount: number
+  resourceCount?: number
+  missingResourceCount?: number
 }

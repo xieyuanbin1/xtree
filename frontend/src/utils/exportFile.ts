@@ -24,15 +24,27 @@ export function sanitizeFilenamePart(raw: string): string {
     .replace(/^[.\s]+|[.\s]+$/g, '')
 }
 
+function buildBaseFilename(scope: ExportScope, canvasName?: string, date: Date = new Date()): string {
+  const stamp =
+    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}` +
+    `-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`
+  if (scope === 'all') return `xtree-all-${stamp}`
+  const part = sanitizeFilenamePart(canvasName ?? '')
+  return part ? `xtree-${part}-${stamp}` : `xtree-canvas-${stamp}`
+}
+
 export function buildExportFilename(
   scope: ExportScope,
   canvasName?: string,
   date: Date = new Date(),
 ): string {
-  const stamp =
-    `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}` +
-    `-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`
-  if (scope === 'all') return `xtree-all-${stamp}.json`
-  const part = sanitizeFilenamePart(canvasName ?? '')
-  return part ? `xtree-${part}-${stamp}.json` : `xtree-canvas-${stamp}.json`
+  return `${buildBaseFilename(scope, canvasName, date)}.json`
+}
+
+export function buildExportZipFilename(
+  scope: ExportScope,
+  canvasName?: string,
+  date: Date = new Date(),
+): string {
+  return `${buildBaseFilename(scope, canvasName, date)}.zip`
 }

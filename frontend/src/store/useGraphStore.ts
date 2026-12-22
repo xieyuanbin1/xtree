@@ -31,7 +31,10 @@ interface GraphState {
   deleteCanvas: (id: string) => Promise<void>
   exportCurrentCanvas: () => Promise<ExportDocument>
   exportAllCanvases: () => Promise<ExportDocument>
+  exportCurrentCanvasZip: () => Promise<Blob>
+  exportAllCanvasesZip: () => Promise<Blob>
   importData: (doc: unknown) => Promise<ImportResult>
+  importZipData: (file: File) => Promise<ImportResult>
   showToast: (msg: string) => void
   selectPerson: (id: string | null) => void
   setSelectedPersonIds: (ids: string[]) => void
@@ -264,8 +267,31 @@ export const useGraphStore = create<GraphState>()((set, get) => ({
 
   exportAllCanvases: async () => api.exportAll(),
 
+  exportCurrentCanvasZip: async () => {
+    const canvasId = requireCanvasId(get().currentCanvasId)
+    return api.exportCanvasZip(canvasId)
+  },
+
+  exportAllCanvasesZip: async () => api.exportAllZip(),
+
   importData: async (doc) => {
     const result = await api.importData(doc)
+    const canvases = await api.getCanvases()
+    invalidateInit()
+    set({ canvases })
+    const target = result.canvases[0]?.id
+    if (target && canvases.some((c) => c.id === target)) {
+      if (get().currentCanvasId === target) {
+        await get().loadGraph(target)
+      } else {
+        await get().switchCanvas(target)
+      }
+    }
+    return result
+  },
+
+  importZipData: async (file) => {
+    const result = await api.importZip(file)
     const canvases = await api.getCanvases()
     invalidateInit()
     set({ canvases })
