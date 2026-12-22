@@ -765,3 +765,19 @@
 
 - 完整备份包含 SQLite 数据库（本地 `backend/data/xtree.db`，Docker `docker-data/data/`）与上传目录（本地 `backend/uploads/`，Docker `docker-data/uploads/`）；README 提供 Docker 与 JSON 导入导出的备份/迁移步骤。
 - 既有规则不变：第 1–16 章全部有效；导入不改变任何现有数据。
+
+
+### 17.6 ZIP 全资源导入导出（2026-12-22 补充）
+
+- **保留原有 JSON 能力**：纯 JSON 导出/导入接口（`GET /api/v1/canvases/:canvasId/export`、`GET /api/v1/export`、`POST /api/v1/import`）行为保持不变。
+- **ZIP 导出**：`GET /api/v1/canvases/:canvasId/export/zip`、`GET /api/v1/export/zip` 返回 `application/zip`，内容为：
+  - `data.json`：与 JSON 导出相同的 `ExportDocument`。
+  - `uploads/<文件名>`：全部画布人物头像与多媒体附件所引用的 `/uploads/...` 实际文件（去重；磁盘上缺失的文件跳过）。
+- **ZIP 导入**：`POST /api/v1/import/zip`（请求体原始 ZIP，上限 200MB）：
+  - 读取 `data.json` 并复用导出文档校验与全部业务校验（失败回滚画布与已复制文件）。
+  - 对压缩包内被引用的资源文件校验扩展名仅限 JPG/JPEG/PNG/WebP/GIF/PDF，拒绝路径穿越、重复条目；单文件 ≤ 20MB、解压总计 ≤ 512MB、条目数 ≤ 10000、`data.json` ≤ 50MB。
+  - 每个资源文件以新 UUID 文件名写入上传目录，导入数据中的头像 URL 与附件 URL 通过 URL 映射改为新地址（不修改磁盘原文件，避免共享物理文件）。
+  - 返回 `ImportResult` 新增 `resourceCount`（已复制资源数）与 `missingResourceCount`（文档引用但压缩包缺失的资源数）；缺失资源保留原 URL 不阻塞导入。
+- **共享文件删除保护**：删除多媒体附件记录后，只有该 `/uploads/...` URL 不再被任何人物头像或多媒体附件引用时才删除磁盘文件（JSON 导入后多个画布共享同一 URL 时不会误删）。
+- **前端**：工具栏「导入/导出」菜单新增导出当前/全部画布（ZIP 含资源）与导入 ZIP 文件入口，成功提示包含资源文件与缺失数量。
+- 既有规则不变：第 1–16 章及第 17.1–17.5 节全部有效。
