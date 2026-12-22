@@ -273,3 +273,16 @@ func (s *Store) DeleteMedia(ctx context.Context, canvasID, id string) error {
 	}
 	return nil
 }
+
+// IsUploadURLReferenced 判断上传文件 URL 是否仍被任一人物的头像或附件记录引用。
+func (s *Store) IsUploadURLReferenced(ctx context.Context, url string) (bool, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT (SELECT COUNT(*) FROM persons WHERE avatar_url = ?) + (SELECT COUNT(*) FROM person_media WHERE url = ?)`,
+		url, url,
+	).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}

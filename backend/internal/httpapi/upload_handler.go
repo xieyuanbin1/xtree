@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,9 +171,15 @@ func (h *handlers) deleteMedia(c *gin.Context) {
 		return
 	}
 	if strings.HasPrefix(media.URL, "/uploads/") {
-		name := filepath.Base(media.URL)
-		if name != "." && name != string(filepath.Separator) && name != "" {
-			_ = os.Remove(filepath.Join(h.uploadDir, name))
+		referenced, refErr := h.svc.IsUploadReferenced(c.Request.Context(), media.URL)
+		if refErr != nil {
+			// 无法确认是否仍被引用时保留文件，避免误删其他画布的头像或附件。
+			log.Printf("check upload reference %s: %v", media.URL, refErr)
+		} else if !referenced {
+			name := filepath.Base(media.URL)
+			if name != "." && name != string(filepath.Separator) && name != "" {
+				_ = os.Remove(filepath.Join(h.uploadDir, name))
+			}
 		}
 	}
 	ok(c, gin.H{"id": media.ID})

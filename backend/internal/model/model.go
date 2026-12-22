@@ -241,10 +241,12 @@ type ExportDocument struct {
 }
 
 type ImportResult struct {
-	Canvases          []Canvas `json:"canvases"`
-	PersonCount       int      `json:"personCount"`
-	RelationshipCount int      `json:"relationshipCount"`
-	EventCount        int      `json:"eventCount"`
-	SourceCount       int      `json:"sourceCount"`
-	MediaCount        int      `json:"mediaCount"`
+	Canvases             []Canvas `json:"canvases"`
+	PersonCount          int      `json:"personCount"`
+	RelationshipCount    int      `json:"relationshipCount"`
+	EventCount           int      `json:"eventCount"`
+	SourceCount          int      `json:"sourceCount"`
+	MediaCount           int      `json:"mediaCount"`
+	ResourceCount        int      `json:"resourceCount"`
+	MissingResourceCount int      `json:"missingResourceCount"`
 }

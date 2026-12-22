@@ -97,10 +97,20 @@ func (s *Service) ExportAll(ctx context.Context) (*model.ExportDocument, error) 
 	}, nil
 }
 
-func personInputFromExport(p model.Person) model.PersonInput {
+func remapUploadURL(raw string, remap map[string]string) string {
+	if len(remap) == 0 {
+		return raw
+	}
+	if mapped, ok := remap[raw]; ok {
+		return mapped
+	}
+	return raw
+}
+
+func personInputFromExport(p model.Person, remap map[string]string) model.PersonInput {
 	return model.PersonInput{
 		Name:             p.Name,
-		AvatarURL:        strValue(p.AvatarURL),
+		AvatarURL:        remapUploadURL(strValue(p.AvatarURL), remap),
 		Gender:           p.Gender,
 		GenealogyName:    strValue(p.GenealogyName),
 		CourtesyName:     strValue(p.CourtesyName),
@@ -176,7 +186,7 @@ func uniqueCanvasName(base string, used map[string]bool) string {
 	}
 }
 
-func (s *Service) importCanvas(ctx context.Context, ce model.CanvasExport, usedNames map[string]bool, result *model.ImportResult, created *[]model.Canvas) error {
+func (s *Service) importCanvas(ctx context.Context, ce model.CanvasExport, usedNames map[string]bool, result *model.ImportResult, created *[]model.Canvas, remap map[string]string) error {
 	name, err := normalizeCanvasName(ce.Name)
 	if err != nil {
 		return err
@@ -198,7 +208,7 @@ func (s *Service) importCanvas(ctx context.Context, ce model.CanvasExport, usedN
 		if _, exists := idMap[oldID]; exists {
 			return fmt.Errorf("画布「%s」人物 ID 重复：%s", name, oldID)
 		}
-		created, err := s.CreatePerson(ctx, cv.ID, personInputFromExport(p))
+		created, err := s.CreatePerson(ctx, cv.ID, personInputFromExport(p, remap))
 		if err != nil {
 			subject := fmt.Sprintf("第 %d 个人物", i+1)
 			if strings.TrimSpace(p.Name) != "" {
@@ -281,7 +291,7 @@ func (s *Service) importCanvas(ctx context.Context, ce model.CanvasExport, usedN
 		_, err := s.CreateMedia(ctx, cv.ID, personID, model.PersonMediaInput{
 			MediaType: m.MediaType,
 			Title:     strValue(m.Title),
-			URL:       m.URL,
+			URL:       remapUploadURL(m.URL, remap),
 			FileName:  strValue(m.FileName),
 			MimeType:  strValue(m.MimeType),
 			SizeBytes: m.SizeBytes,
@@ -295,18 +305,31 @@ func (s *Service) importCanvas(ctx context.Context, ce model.CanvasExport, usedN
 	return nil
 }
 
+// ValidateExportDocument 校验导出文档头部，供 JSON 与 ZIP 导入在写入资源前复用。
+func ValidateExportDocument(doc *model.ExportDocument) error {
+	if doc == nil || strings.TrimSpace(doc.Format) != model.ExportFormat {
+		return apperr.BadRequest("不是有效的 xtree 导出文件")
+	}
+	if doc.Version != model.ExportVersion {
+		return apperr.BadRequest("不支持的导出文件版本：%d", doc.Version)
+	}
+	if len(doc.Canvases) == 0 {
+		return apperr.BadRequest("导出文件中没有画布数据")
+	}
+	return nil
+}
+
 func (s *Service) ImportCanvases(ctx context.Context, doc *model.ExportDocument) (*model.ImportResult, error) {
+	return s.ImportCanvasesWithRemap(ctx, doc, nil)
+}
+
+// ImportCanvasesWithRemap 与 ImportCanvases 相同，但会把头像/附件 URL 按 remap 替换为新地址（用于 ZIP 资源导入）。
+func (s *Service) ImportCanvasesWithRemap(ctx context.Context, doc *model.ExportDocument, remap map[string]string) (*model.ImportResult, error) {
 	s.importMu.Lock()
 	defer s.importMu.Unlock()
 
-	if doc == nil || strings.TrimSpace(doc.Format) != model.ExportFormat {
-		return nil, apperr.BadRequest("不是有效的 xtree 导出文件")
-	}
-	if doc.Version != model.ExportVersion {
-		return nil, apperr.BadRequest("不支持的导出文件版本：%d", doc.Version)
-	}
-	if len(doc.Canvases) == 0 {
-		return nil, apperr.BadRequest("导出文件中没有画布数据")
+	if err := ValidateExportDocument(doc); err != nil {
+		return nil, err
 	}
 
 	canvases, err := s.store.ListCanvases(ctx)
@@ -321,7 +344,7 @@ func (s *Service) ImportCanvases(ctx context.Context, doc *model.ExportDocument)
 	result := &model.ImportResult{Canvases: []model.Canvas{}}
 	var created []model.Canvas
 	for _, ce := range doc.Canvases {
-		if err := s.importCanvas(ctx, ce, usedNames, result, &created); err != nil {
+		if err := s.importCanvas(ctx, ce, usedNames, result, &created, remap); err != nil {
 			for _, c := range created {
 				if delErr := s.store.DeleteCanvas(ctx, c.ID); delErr != nil {
 					log.Printf("rollback imported canvas %s: %v", c.ID, delErr)

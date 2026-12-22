@@ -315,3 +315,8 @@ func (s *Service) DeleteMedia(ctx context.Context, canvasID, id string) (*model.
 	}
 	return existing, nil
 }
+
+// IsUploadReferenced 判断上传文件 URL 是否仍被任意人物头像或多媒体附件引用。
+func (s *Service) IsUploadReferenced(ctx context.Context, url string) (bool, error) {
+	return s.store.IsUploadURLReferenced(ctx, url)
+}
